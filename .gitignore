@@ -7,3 +7,6 @@ __pycache__/
 *.py[cod]
 *$py.class
 *.pyc
+bench-result.json
+laya-tune-result.json
+_to_delete/
