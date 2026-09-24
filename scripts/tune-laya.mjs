@@ -3,7 +3,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { getDefaultVenvPath, getVenvPython } from "./laya-service.mjs";
+import { getDefaultVenvPath, getVenvPython, offlineModelEnv } from "./laya-service.mjs";
 
 const python = getVenvPython(getDefaultVenvPath());
 if (!existsSync(python)) {
@@ -13,6 +13,6 @@ if (!existsSync(python)) {
 const script = fileURLToPath(new URL("./tune-laya-questions.py", import.meta.url));
 const result = spawnSync(python, ["-B", script, ...process.argv.slice(2)], {
   stdio: "inherit",
-  env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" }
+  env: { ...process.env, ...offlineModelEnv(), PYTHONDONTWRITEBYTECODE: "1" }
 });
 process.exit(result.status ?? 1);
