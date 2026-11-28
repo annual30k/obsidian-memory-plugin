@@ -77,6 +77,8 @@
     "omem:export": "node scripts/export-vault.mjs",
     "omem:import": "node scripts/import-vault.mjs",
     "omem:projects": "node scripts/projects-vault.mjs",
+    "omem:remote": "node scripts/remote-vault.mjs",
+    "omem:sync": "node scripts/sync-vault.mjs",
     "omem:templates": "node scripts/templates-vault.mjs",
     "omem:ingest": "node scripts/ingest-vault.mjs",
     "omem:reconcile": "node scripts/reconcile-vault.mjs",
