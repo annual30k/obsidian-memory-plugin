@@ -131,7 +131,8 @@ export async function main(argv = process.argv.slice(2), out = process.stdout, e
         const res = await checkRemote({ ...r, token }, { client: deps.client ?? null });
         if (hasToken(r) && !token) res.problems.unshift(`the token could not be read from ${r.tokenStore}; log in again (omem remote login ${r.name})`);
         const st = vaultPath ? readSyncStatus(vaultPath, { remote: r.name, ...where }) : null;
-        res.lastSync = st?.at ? { at: st.at, auto: st.auto, ok: st.ok, pushed: st.pushed, pulled: st.pulled, waiting: (st.waiting ?? []).length, error: st.error } : null;
+        res.lastSync = st?.at ? { at: st.at, auto: st.auto, ok: st.ok, pushed: st.pushed, pulled: st.pulled, waiting: (st.waiting ?? []).length, error: st.error, foreign: st.foreign ?? null } : null;
+        if (st?.foreign?.count) res.problems.push(`${st.foreign.count} note(s) on the hub were last written by another program (${(st.foreign.clients ?? []).join(", ")}); only omem should write to this vault`);
         results.push(res);
       }
       if (opts.json) { out.write(JSON.stringify(results, null, 2) + "\n"); return results.every((r) => !r.problems.length) ? 0 : 1; }

@@ -525,6 +525,9 @@ omem sync --yes
 - 不上传：`transfer: local` 的项目、`import-conflicts/` 和 `template-backups/`、`.obsidian` 等点目录、含疑似密钥的文件（只报文件名和行号）。
 - Laya 训练数据（`~/.laya/labels*.jsonl`、训练好的判断头、`decisions.jsonl`）和向量索引只留在本机，不上传到 fns；迁移到新电脑时再用 `omem export` / `omem import`。
 - **后台自动同步**：登录后，各宿主每轮的 Hook 最多每 10 分钟在后台跑一次 `omem sync`，`omem ingest complete` 之后立即跑一次，不阻塞对话。有等待合并的笔记、被拦下的文件或同步失败时，下一轮提示里会告诉你一次。`omem remote auto hub off` 关闭这个远端的后台同步，`OBSIDIAN_MEMORY_SYNC=off` 全部关闭。
+- **秒级同步**：`omem sync watch` 常驻运行，另一台电脑写入后约 2 秒同步过来，本机改动约 10 秒后推上去；`omem sync watch --install` 设为开机自启（macOS launchd、Linux `systemd --user`、Windows 任务计划），`--uninstall` 移除，日志在 `~/.laya/logs/omem-sync-watch.log`。每个 Vault 只能运行一个。
+- 只有 omem 应该写中心库的 vault：fns 的 Obsidian 插件、FastNodeSync-CLI 等其他程序写入时会被检测出来并提醒（它们按行合并文本，会弄乱 `log.md`、`projects.yaml`）。
+- 服务器丢了数据或换了新 vault 时，同步不会删除本地文件，只会提示；在内容最全的电脑上运行 `omem sync --reseed --yes` 重新上传。
 - `omem sync status` 只报告不写；`omem sync rollback` 撤销某次同步写进本地的内容；`omem doctor` 显示同步状态。
 
 ## 验证和排障

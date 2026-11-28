@@ -72,4 +72,12 @@ try {
 } catch {
   isMain = Boolean(process.argv[1]) && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 }
-if (isMain) process.exit(runOmem());
+if (isMain) {
+  const [first, ...rest] = process.argv.slice(2);
+  if (first === "sync" && rest[0] === "watch") {
+    // Long-running: run in this process, so Ctrl-C, kill or a service manager's stop reaches it directly.
+    const { main } = await import("./sync-vault.mjs");
+    process.exit(await main(rest));
+  }
+  process.exit(runOmem());
+}

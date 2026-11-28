@@ -339,8 +339,11 @@ when the user asks to sync now; `omem sync status` reports without writing.
 The merge rules are those of `omem import`. A note changed on two machines is
 parked under `00-System/import-conflicts/`; when a hint says notes wait for a
 merge, tell the user, and merge only when asked (as for import conflicts), then
-delete the parked copy so the next sync uploads the result. Never ask for, type
-or print the hub token; the user enters it with `omem remote login`. Details are
+delete the parked copy so the next sync uploads the result. If a hint says
+another program writes to the hub, tell the user to point it at a different
+vault. Start `omem sync watch` (sync within seconds) only when the user asks.
+Never ask for, type or print the hub token; the user enters it with
+`omem remote login`. Details are
 in [references/sync.md](references/sync.md).
 
 ## Hard boundaries

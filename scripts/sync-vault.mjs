@@ -20,6 +20,11 @@ import { hasToken, peerOf, pickRemote, resolveToken } from "../lib/vault-sync/re
 import { readSynced } from "../lib/vault-transfer/sync-base.js";
 import { applySync, forgetHub, lockSync, planSync, summarize } from "../lib/vault-sync/sync.js";
 import { markAutoFinished, writeSyncStatus } from "../lib/vault-sync/auto.js";
+import { runWatch, serviceSpec, watchClientName } from "../lib/vault-sync/watch.js";
+import { layaHome } from "../lib/memory-router/paths.js";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
 import { main as importMain } from "./import-vault.mjs";
 import { refreshVaultIndex } from "./index-vault.mjs";
 import { exitAfterFlush } from "../lib/exit-after-flush.js";
@@ -29,6 +34,8 @@ const USAGE = `Usage:
   omem sync --yes                                             do it
   omem sync status [--remote <name>] [--json]                 the same report, never writes
   omem sync rollback [snapshot-id] [--list] [--yes]           undo what a sync wrote into this Vault
+  omem sync watch [--vault <path>] [--remote <name>]          stay running: sync within seconds of a change
+                  [--install | --uninstall] [--dry-run]       ... or run it at login (launchd, systemd --user, Task Scheduler)
 
 Options:
   --yes                    apply: write the Vault, then push to and delete on the server
@@ -47,10 +54,13 @@ Set up a remote first: omem remote add <name> <url>, then omem remote login <nam
 `;
 
 export function parseArgs(argv = []) {
-  const opts = { command: "sync", remote: null, vaultPath: null, yes: false, direction: "both", onlyProjects: [], withGlobal: undefined, noIndex: false, allowMassDelete: false, json: false, help: false, auto: false, first: false, reseed: false };
+  const opts = { command: "sync", remote: null, vaultPath: null, yes: false, direction: "both", onlyProjects: [], withGlobal: undefined, noIndex: false, allowMassDelete: false, json: false, help: false, auto: false, first: false, reseed: false, install: false, uninstall: false, dryRun: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (i === 0 && (a === "status" || a === "rollback")) opts.command = a;
+    if (i === 0 && (a === "status" || a === "rollback" || a === "watch")) opts.command = a;
+    else if (a === "--install") opts.install = true;
+    else if (a === "--uninstall") opts.uninstall = true;
+    else if (a === "--dry-run") opts.dryRun = true;
     else if (a === "--remote" && argv[i + 1]) opts.remote = argv[++i];
     else if (a === "--vault" && argv[i + 1]) opts.vaultPath = argv[++i];
     else if (a === "--yes" || a === "-y") opts.yes = true;
@@ -136,7 +146,8 @@ export async function main(argv = process.argv.slice(2), out = process.stdout, e
       : `Error: not logged in to ${remote.name} (omem remote login ${remote.name})\n`);
     return 1;
   }
-  const backend = deps.backend ?? createFnsClient({ url: remote.url, token, vault: remote.vault });
+  if (opts.command === "watch") return watchCommand({ opts, vaultPath, remote, token, out, err, deps, where });
+  const backend = deps.backend ?? createFnsClient({ url: remote.url, token, vault: remote.vault, clientName: watchClientName() });
   const apply = opts.yes && opts.command !== "status";
   let release = null;
   try {
@@ -173,13 +184,14 @@ export async function main(argv = process.argv.slice(2), out = process.stdout, e
       s.waiting = last.waiting;
       s.blocked = last.blocked;
       writeSyncStatus(vaultPath, remote, {
-        auto: opts.auto, waiting: s.waiting, blocked: s.blocked, failed: result.failed, raced: result.conflicts,
+        auto: opts.auto, waiting: s.waiting, blocked: s.blocked, failed: result.failed, raced: result.conflicts, foreign: s.foreignWriters,
         pushed: result.pushed.length, pulled: result.pulled
       }, where);
       if (result.pulled > 0 && !opts.noIndex) {
         try { indexResult = await (deps.refreshIndex ?? refreshVaultIndex)({ vaultPath, ...where }); } catch (error) { indexResult = { ok: false, message: error.message }; }
       }
     }
+    if (!apply) sp.cleanup?.();
     if (opts.auto) {
       // Background run: no one reads stdout; the status file carries what matters.
     } else if (opts.json) {
@@ -199,6 +211,66 @@ export async function main(argv = process.argv.slice(2), out = process.stdout, e
     backend.close?.();
     release?.();
     if (opts.auto) markAutoFinished(vaultPath, remote, where);
+  }
+}
+
+/** `omem sync watch`: run in the foreground, or install / remove the login service that runs it. */
+async function watchCommand({ opts, vaultPath, remote, token, out, err, deps, where }) {
+  const laya = deps.layaDir ?? layaHome();
+  const logFile = path.join(laya, "logs", "omem-sync-watch.log");
+  const run = deps.run ?? ((cmd, args) => spawnSync(cmd, args, { encoding: "utf8", windowsHide: true }));
+  if (opts.install || opts.uninstall) {
+    const spec = serviceSpec({ home: deps.home ?? os.homedir(), vaultPath, remote, logFile, platform: deps.platform ?? process.platform });
+    if (!spec) { err.write(`Error: no login service support on ${process.platform}; run omem sync watch in a terminal instead\n`); return 1; }
+    const uid = typeof process.getuid === "function" ? process.getuid() : 0;
+    const steps = [];
+    if (opts.install) {
+      if (spec.kind === "launchd") steps.push(["launchctl", ["bootout", `gui/${uid}/${spec.label}`], true], ["launchctl", ["bootstrap", `gui/${uid}`, spec.file]]);
+      if (spec.kind === "systemd") steps.push(["systemctl", ["--user", "daemon-reload"]], ["systemctl", ["--user", "enable", "--now", spec.label]]);
+      if (spec.kind === "schtasks") steps.push(["schtasks", ["/Create", "/F", "/SC", "ONLOGON", "/TN", spec.label, "/TR", spec.body]], ["schtasks", ["/Run", "/TN", spec.label]]);
+    } else {
+      if (spec.kind === "launchd") steps.push(["launchctl", ["bootout", `gui/${uid}/${spec.label}`], true]);
+      if (spec.kind === "systemd") steps.push(["systemctl", ["--user", "disable", "--now", spec.label], true]);
+      if (spec.kind === "schtasks") steps.push(["schtasks", ["/End", "/TN", spec.label], true], ["schtasks", ["/Delete", "/F", "/TN", spec.label], true]);
+    }
+    if (opts.dryRun) {
+      out.write(`${opts.install ? "Would install" : "Would remove"} ${spec.kind} service ${spec.label}${spec.file ? ` (${spec.file})` : ""}.\n`);
+      if (opts.install && spec.file) out.write(`\n${spec.body}\n`);
+      for (const [cmd, args] of steps) out.write(`$ ${cmd} ${args.join(" ")}\n`);
+      return 0;
+    }
+    if (opts.install) {
+      fs.mkdirSync(path.dirname(logFile), { recursive: true, mode: 0o700 });
+      if (spec.file) { fs.mkdirSync(path.dirname(spec.file), { recursive: true }); fs.writeFileSync(spec.file, spec.body, { mode: 0o644 }); }
+    }
+    for (const [cmd, args, mayFail] of steps) {
+      const r = run(cmd, args);
+      if ((r.error || r.status !== 0) && !mayFail) { err.write(`Error: ${cmd} ${args[0]} failed: ${(r.stderr || r.error?.message || "").trim()}\n`); return 1; }
+    }
+    if (opts.uninstall && spec.file) fs.rmSync(spec.file, { force: true });
+    out.write(opts.install
+      ? `Installed: omem sync watch now runs at login for ${vaultPath} (${spec.kind} ${spec.label}). Log: ${logFile}\nRemove with: omem sync watch --uninstall\n`
+      : `Removed the ${spec.kind} service ${spec.label}.\n`);
+    return 0;
+  }
+  // One watcher per Vault: a second one would only race the first for the sync lock.
+  let releaseWatch;
+  try { releaseWatch = lockSync(vaultPath, remote, { ...where, kind: "watch", what: "omem sync watch" }); } catch (error) { err.write(`Error: ${error.message}\n`); return 1; }
+  const stamp = () => new Date().toISOString().replace("T", " ").slice(0, 19);
+  const log = deps.log ?? ((line) => out.write(`[${stamp()}] ${line}\n`));
+  log(`omem sync watch: ${vaultPath} <-> ${remote.name} (${remote.url}, vault ${remote.vault}); Ctrl-C to stop`);
+  const w = (deps.runWatch ?? runWatch)({ vaultPath, remote, token, log, env: { ...process.env, ...(deps.layaDir ? { OBSIDIAN_MEMORY_LAYA_DIR: deps.layaDir } : {}) } });
+  try {
+    if (deps.stopAfterMs) { await new Promise((r) => setTimeout(r, deps.stopAfterMs)); w.stop(); return 0; }
+    await new Promise((resolve) => {
+      const stop = () => { w.stop(); log("stopped"); resolve(); };
+      process.once("SIGINT", stop);
+      process.once("SIGTERM", stop);
+      process.once("SIGHUP", stop);
+    });
+    return 0;
+  } finally {
+    releaseWatch();
   }
 }
 
