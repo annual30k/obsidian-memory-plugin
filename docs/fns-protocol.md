@@ -55,6 +55,13 @@ const hash32 = (s) => { let h = 0; for (let i = 0; i < s.length; i++) h = (Math.
 - `NoteSync`（`{vault, lastTime, notes, delNotes, missingNotes, context}`）增量拉取：实测在一次 REST 修改之后，用上次的 `lastTime` 同步，服务器先推 `NoteSyncModify`（带完整内容和 contentHash），再推 `NoteSyncEnd`（带新的 `lastTime` 和各类计数）。
 - `lastTime = 0` 的全量 `NoteSync`：只收到了带计数的 `NoteSyncEnd`（`needModifyCount: 8`），没有收到明细，明细可能需要 `NoteSyncPageAck` 分页确认。**未验证**，放到 P2 研究；P1 的全量拉取改用 REST 分页。
 
+### 推送与分页（2026-11-29 补测）
+
+- **推送**：一个客户端写入后，fns 会把 `NoteSyncModify` 等消息推给同一用户的所有其他 WebSocket 连接，连接上就能收到，不需要先发 `NoteSync` 注册。推送里只有 `path`、`content`、`contentHash`、`ctime`、`mtime`、`lastTime`，**没有写入者的 `clientName`**。`omem sync watch` 正是靠这一推送做到秒级同步。
+- **分页顺序**：`GET /api/notes` 默认按 `mtime desc` 排序。读列表期间如果有笔记被修改，后面的条目会整体错位，可能漏掉一篇，而漏掉的那篇看起来就像"已被删除"。omem 改为 `sortBy=path&sortOrder=asc`，第 2 页起并行抓取，抓完核对总数；在因"服务器上没有了"而删除本地文件之前，还会逐个再向服务器确认。实测 3000 篇的列表耗时从 1.4 秒降到 0.7 秒。
+- **写入者**：笔记列表的 `clientType` / `clientName` 记录最后一次写入它的客户端。omem 写入时记为 `omem` / `omem@<设备名>`，据此可以发现其他程序写入了中心库。
+- **反向代理**：nginx 默认的请求体上限会让大附件上传返回 HTTP 413，`client_max_body_size` 至少要 300m（见 [fns-deploy.md](fns-deploy.md)）。
+
 ## 5. 对设计的影响
 
 1. **写笔记走 WS**：`ClientInfo` 声明 `manualMerge`，每次 `NoteModify` 带上次同步时记录的远端哈希作为 `baseHash`。收到 530 就进入"重新拉取、合并、推送"的流程。Node ≥22 自带 `WebSocket`，不需要新依赖。

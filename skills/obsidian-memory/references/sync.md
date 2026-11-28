@@ -78,10 +78,31 @@ credential-looking lines, or a failed run. When notes wait for a merge:
    updated, real conflicts marked, Raw unchanged).
 3. Delete the parked copy. The next sync uploads the merged note.
 
+## Within seconds: `omem sync watch`
+
+`omem sync watch` stays running for one Vault: fns pushes every change another
+machine makes over the WebSocket, and a sync runs about 2 s later; local edits
+sync about 10 s after the last one; a full sync still runs every 10 minutes and
+after every reconnect. `omem sync watch --install` runs it at login (launchd on
+macOS, `systemd --user` on Linux, Task Scheduler on Windows; `--uninstall`
+removes it, `--dry-run` shows what it would do); its log is
+`~/.laya/logs/omem-sync-watch.log`. Only one watcher runs per Vault. Start it
+only when the user asks.
+
+## Only omem writes to the hub vault
+
+Another program writing to the same fns vault (the fns Obsidian plugin,
+FastNodeSync-CLI) merges text line by line and can damage log.md,
+projects.yaml and other merged files. Sync reports such writes (fns records
+who wrote each note); when a hint says so, tell the user to point that program
+at a different vault.
+
 ## Commands
 
 - `omem sync [--yes] [--pull-only | --push-only] [--only-project <id>] [--no-global] [--no-index] [--json]`
 - `omem sync status`: the same report, never writes.
+- `omem sync --reseed --yes`: the hub lost its data or was replaced; upload this Vault again.
+- `omem sync watch [--install | --uninstall]`
 - `omem sync rollback [<snapshot>] [--yes]`: undo what a sync wrote into this
   Vault (the pre-sync snapshot, as `omem import rollback`). The hub keeps note
   history and a recycle bin of its own.

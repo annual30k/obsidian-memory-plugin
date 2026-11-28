@@ -31,11 +31,12 @@ function mockServer() {
     client() {
       return {
         kind: "mock",
-        listNotes: async () => [...notes].map(([p, n]) => ({ path: p, lastTime: n.lastTime, version: 0 })),
+        listNotes: async () => [...notes].map(([p, n]) => ({ path: p, lastTime: n.lastTime, version: 0, clientType: n.clientType ?? "omem", clientName: n.clientName ?? "omem" })),
         getNote: async (p) => { calls.getNote++; const n = notes.get(p); return { content: n.content, fnsHash: n.fnsHash, lastTime: n.lastTime }; },
         listFiles: async () => [...files].map(([p, f]) => ({ path: p, lastTime: f.lastTime, fnsHash: f.fnsHash, size: f.size ?? f.data.length })),
         getFile: async (p) => { calls.getFile++; return Buffer.from(files.get(p).data); },
         fileInfo: async (p) => (files.has(p) ? { fnsHash: files.get(p).fnsHash, lastTime: files.get(p).lastTime } : null),
+        noteExists: async (p) => notes.has(p),
         async putNote(p, content, baseHash) {
           calls.putNote++;
           const cur = notes.get(p);
@@ -47,6 +48,7 @@ function mockServer() {
         },
         async putFile(p, data) {
           calls.putFile++;
+          if (data?.file) data = fs.readFileSync(data.file);
           const f = { data: Buffer.from(data), fnsHash: `f${data.length}-${data[0] ?? 0}-${data.at(-1) ?? 0}`, lastTime: ++clock };
           files.set(p, f);
           return { lastTime: f.lastTime, fnsHash: f.fnsHash };
@@ -510,4 +512,43 @@ test("nothing is written through a symbolic link that leads outside the Vault", 
   const r = await sync(b, server);
   assert.equal(fs.readdirSync(outsideDir).length, 0, "nothing landed outside");
   assert.ok(r.summary.warnings.some((w) => /symbolic link/u.test(w)), JSON.stringify(r.summary.warnings));
+});
+
+test("another program writing to the hub is reported: in the sync output, the status and the next hint", async () => {
+  const server = mockServer();
+  const a = machine("sync-a-");
+  makeVault(a.vault);
+  await sync(a, server);
+  server.notes.set("10-Global/log.md", { content: "# Log\n\nrewritten by a plugin\n", fnsHash: "x1", lastTime: 99999, clientType: "obsidianPlugin", clientName: "Obsidian" });
+  addRemote("hub", "https://memory.example.test", { layaDir: a.layaDir });
+  const out = sink();
+  await syncMain(["--vault", a.vault, "--yes", "--no-index"], out, sink(), { layaDir: a.layaDir, backend: server.client() });
+  assert.match(out.text, /last written by another program \(Obsidian\)/u);
+  const { takeSyncNotice } = await import("../lib/vault-sync/auto.js");
+  setRemoteToken("hub", "tok-12345678", { layaDir: a.layaDir });
+  const n = takeSyncNotice({ vaultPath: a.vault, layaDir: a.layaDir });
+  assert.equal(n.foreign.count, 1);
+  const { syncNotice } = await import("../lib/prompt.js");
+  assert.match(syncNotice({ syncNotice: n }), /another program \(Obsidian\) also writes to the memory hub/u);
+});
+
+test("a note the hub's list happened to miss is not deleted here: the hub is asked again first", async () => {
+  const server = mockServer();
+  const a = machine("sync-a-");
+  makeVault(a.vault);
+  await sync(a, server);
+  const b = machine("sync-b-");
+  await sync(b, server);
+  const inner = server.client();
+  const flaky = { ...inner, listNotes: async () => (await inner.listNotes()).filter((n) => n.path !== NOTE) };
+  const sp = await planSync({ vaultPath: b.vault, remote: REMOTE, backend: flaky, layaDir: b.layaDir });
+  const s = summarize(sp);
+  assert.deepEqual(s.pull.deletedThere, []);
+  assert.ok(s.warnings.some((w) => /still exist there/u.test(w)), JSON.stringify(s.warnings));
+  await applySync(sp, { backend: flaky });
+  assert.ok(fs.existsSync(P(b, NOTE)), "kept");
+  // A real deletion on the hub still goes through.
+  server.notes.delete(NOTE);
+  const real = await sync(b, server);
+  assert.deepEqual(real.summary.pull.deletedThere, [NOTE]);
 });

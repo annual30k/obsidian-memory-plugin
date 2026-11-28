@@ -268,7 +268,7 @@ export function collect({ home = os.homedir(), env = process.env, packageVersion
   const sync = { remotes: listRemotes({ layaDir }).map(describeRemote), disabled: autoSyncDisabled(env), vault: syncVault, status: null };
   if (syncVault && sync.remotes.some((r) => r.loggedIn)) {
     const st = readSyncStatus(syncVault, { layaDir });
-    if (st?.at) sync.status = { remote: st.remote, at: st.at, ok: st.ok, auto: st.auto, pushed: st.pushed, pulled: st.pulled, waiting: (st.waiting ?? []).length, blocked: (st.blocked ?? []).length, failed: (st.failed ?? []).length + (st.raced ?? []).length, error: st.error };
+    if (st?.at) sync.status = { remote: st.remote, at: st.at, ok: st.ok, auto: st.auto, pushed: st.pushed, pulled: st.pulled, waiting: (st.waiting ?? []).length, blocked: (st.blocked ?? []).length, failed: (st.failed ?? []).length + (st.raced ?? []).length, error: st.error, foreign: st.foreign ?? null };
   }
   for (const r of sync.remotes) if (!r.loggedIn) issues.push(`Sync: remote ${r.name} has no token; run 'omem remote login ${r.name}'`);
   if (sync.remotes.filter((r) => r.loggedIn).length > 1) issues.push("Sync: several remotes are logged in, so background sync is off; keep one (omem remote remove <name>)");
@@ -276,6 +276,7 @@ export function collect({ home = os.homedir(), env = process.env, packageVersion
   if (st?.error) issues.push(`Sync: the last sync failed (${st.error}); 'omem remote status' checks the connection`);
   if (st?.waiting) issues.push(`Sync: ${st.waiting} note(s) changed on two machines wait for a merge under 00-System/import-conflicts/; 'omem sync status' lists them`);
   if (st?.blocked) issues.push(`Sync: ${st.blocked} file(s) are not uploaded because they contain credential-looking lines; 'omem sync status' lists them`);
+  if (st?.foreign?.count) issues.push(`Sync: ${st.foreign.count} note(s) on the hub were written by another program (${(st.foreign.clients ?? []).join(", ")}); only omem should write to that vault`);
   if (st?.failed) issues.push(`Sync: ${st.failed} file(s) could not be synced last time; run 'omem sync' to retry`);
   return { packageVersion, envVault, hosts, laya, omem, digest, sync, issues };
 }
