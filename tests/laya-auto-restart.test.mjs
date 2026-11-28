@@ -59,6 +59,9 @@ test("automatic restart is locked, detached, throttled, and suppressed by explic
     assert.ok(spawnArgs.args.includes("--recovery"));
     assert.equal(spawnArgs.args.at(-1), tmpDir);
     assert.equal(spawnArgs.options.detached, true);
+    // Windows cannot replace a directory a running process stands in: never start inside the plugin.
+    const pluginRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+    assert.ok(!path.resolve(spawnArgs.options.cwd).startsWith(pluginRoot), `cwd ${spawnArgs.options.cwd} is inside the plugin`);
     assert.equal(requestServiceAutoRestart(serviceFile, { spawn: fakeSpawn, processApi, now: 1001 }).reason, "restart_throttled");
 
     assert.equal(markServiceStopped(serviceFile), true);
@@ -265,5 +268,42 @@ test("first-use missing service does not auto-install or auto-start Laya", async
   } finally {
     router.dispose();
     fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("the Laya service runs from a copy in ~/.laya/runtime, never from the plugin directory", async () => {
+  const { stageServiceRuntime } = await import("../scripts/laya-service.mjs");
+  const layaDir = fs.mkdtempSync(path.join(os.tmpdir(), "laya-runtime-"));
+  const pluginRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+  const servicePy = stageServiceRuntime(layaDir);
+  assert.ok(servicePy.startsWith(path.join(layaDir, "runtime")), servicePy);
+  assert.ok(!servicePy.startsWith(pluginRoot));
+  for (const f of ["service.py", "bert_embed.py", "recall-head.json", "durable-head.json"]) {
+    assert.ok(fs.existsSync(path.join(path.dirname(servicePy), f)), f);
+  }
+  assert.equal(stageServiceRuntime(layaDir), servicePy, "same content: same copy");
+
+  // A changed service gets its own copy; old copies beyond the newest few are pruned.
+  const src = fs.mkdtempSync(path.join(os.tmpdir(), "laya-src-"));
+  for (let v = 0; v < 5; v++) {
+    fs.writeFileSync(path.join(src, "service.py"), `# v${v}\n`);
+    const p = stageServiceRuntime(layaDir, { sourceDir: src, keep: 3 });
+    assert.equal(fs.readFileSync(p, "utf8"), `# v${v}\n`);
+  }
+  const copies = fs.readdirSync(path.join(layaDir, "runtime")).filter((n) => n.startsWith("service-"));
+  assert.ok(copies.length <= 3, copies.join(", "));
+});
+
+test("background processes (digest, hub sync) never start inside the plugin directory", async () => {
+  const pluginRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+  const src = [
+    fs.readFileSync(path.join(pluginRoot, "lib/memory-router/digest.js"), "utf8"),
+    fs.readFileSync(path.join(pluginRoot, "lib/vault-sync/auto.js"), "utf8"),
+    fs.readFileSync(path.join(pluginRoot, "scripts/laya-service.mjs"), "utf8")
+  ];
+  for (const text of src) {
+    for (const m of text.matchAll(/spawn(?:Process)?\([^;]*detached: true[^;]*\)/gsu)) {
+      assert.match(m[0], /cwd:/u, `detached spawn without an explicit cwd: ${m[0].slice(0, 120)}`);
+    }
   }
 });
