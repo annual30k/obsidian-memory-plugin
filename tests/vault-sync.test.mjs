@@ -358,3 +358,61 @@ test("empty folders (inbox/assets, checkpoints) reach the other machine", async 
   assert.ok(fs.statSync(P(b, "20-Projects/alpha-11111111/inbox/assets")).isDirectory());
   for (const m of [a, b]) assert.deepEqual((await sync(m, server)).summary.folders, []);
 });
+
+test("omem sync: a write refused because another machine wrote first is merged in a second round", async () => {
+  const server = mockServer();
+  const a = machine("sync-a-");
+  makeVault(a.vault);
+  await sync(a, server);
+  addRemote("hub", "https://memory.example.test", { layaDir: a.layaDir });
+  write(P(a, NOTE), "A's edit\n");
+  const inner = server.client();
+  let raced = false;
+  const backend = { ...inner, async putNote(p, content, base) {
+    if (p === NOTE && !raced) { raced = true; server.poke(NOTE, "written meanwhile elsewhere\n"); }
+    return inner.putNote(p, content, base);
+  } };
+  const out = sink();
+  const code = await syncMain(["--vault", a.vault, "--yes", "--json", "--no-index"], out, sink(), { layaDir: a.layaDir, backend });
+  const j = JSON.parse(out.text);
+  assert.equal(j.result.rounds, 2);
+  assert.deepEqual(j.result.conflicts, []);
+  assert.equal(code, 0);
+  assert.deepEqual(j.waiting.map((w) => w.rel), [NOTE], "both changed: parked for a merge, not forced");
+  assert.equal(server.notes.get(NOTE).content, "written meanwhile elsewhere\n");
+  assert.equal(read(P(a, NOTE)), "A's edit\n");
+});
+
+test("omem sync --first is refused once this Vault has synced with the hub", async () => {
+  const server = mockServer();
+  const a = machine("sync-a-");
+  makeVault(a.vault);
+  addRemote("hub", "https://memory.example.test", { layaDir: a.layaDir });
+  const deps = () => ({ layaDir: a.layaDir, backend: server.client(), refreshIndex: async () => ({ ok: true }) });
+  assert.equal(await syncMain(["--vault", a.vault, "--first", "--yes"], sink(), sink(), deps()), 0);
+  const err = sink();
+  assert.equal(await syncMain(["--vault", a.vault, "--first"], sink(), err, deps()), 1);
+  assert.match(err.text, /synced with hub before/u);
+});
+
+test("omem remote login keeps a token only when it works; status shows the last sync", async () => {
+  const layaDir = tmp("sync-laya-");
+  const vault = tmp("sync-vault-");
+  addRemote("hub", "https://memory.example.test", { layaDir });
+  const client = (vaults) => ({ version: async () => "3.6.1", listVaults: async () => vaults, checkWs: async () => true, close() {} });
+  const out = sink();
+  assert.equal(await remoteMain(["login", "hub"], out, sink(), { layaDir, client: client(["other"]), prompt: async () => "tok-bad" }), 1);
+  assert.match(out.text, /NOT saved/u);
+  assert.equal(readRemote("hub", { layaDir }).token, undefined);
+  assert.equal(await remoteMain(["login", "hub"], sink(), sink(), { layaDir, client: client(["memory"]), prompt: async () => "tok-good" }), 0);
+  assert.equal(readRemote("hub", { layaDir }).token, "tok-good");
+
+  const before = sink();
+  await remoteMain(["status"], before, sink(), { layaDir, vaultPath: vault, client: client(["memory"]) });
+  assert.match(before.text, /never synced from this Vault/u);
+  const { writeSyncStatus } = await import("../lib/vault-sync/auto.js");
+  writeSyncStatus(vault, { name: "hub" }, { pushed: 3, pulled: 1, waiting: [{ rel: "a.md" }] }, { layaDir });
+  const after = sink();
+  await remoteMain(["status"], after, sink(), { layaDir, vaultPath: vault, client: client(["memory"]) });
+  assert.match(after.text, /last sync .*3 up, 1 written here, 1 waiting for a merge/u);
+});

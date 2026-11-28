@@ -329,6 +329,20 @@ only after the user confirms. Never ask for or type a bundle passphrase
 yourself. Steps, options and follow-up (conflict copies, rollback, project
 mapping, host setup) are in [references/transfer.md](references/transfer.md).
 
+## Sync with the memory hub
+
+When the user has a self-hosted hub (a fast-note-sync-service vault set up with
+`omem remote add` and `omem remote login`), every host syncs in the background:
+from the per-turn hooks at most every 10 minutes, and right after
+`omem ingest complete`. Run `omem sync` (a dry run) or `omem sync --yes` only
+when the user asks to sync now; `omem sync status` reports without writing.
+The merge rules are those of `omem import`. A note changed on two machines is
+parked under `00-System/import-conflicts/`; when a hint says notes wait for a
+merge, tell the user, and merge only when asked (as for import conflicts), then
+delete the parked copy so the next sync uploads the result. Never ask for, type
+or print the hub token; the user enters it with `omem remote login`. Details are
+in [references/sync.md](references/sync.md).
+
 ## Hard boundaries
 
 - Never store passwords, API tokens, private keys, recovery codes or

@@ -405,6 +405,7 @@ npm run check:antigravity
 | `omem check --vault <路径>` | 只读巡检：模板、断链、废除链接、规模预警、代码漂移、缺核心字段、明文凭据 | 不需要 |
 | `omem export` | 把 Vault 和你的 Laya 标注、判断头打成一个文件，带到另一台电脑（见下节） | 不需要 |
 | `omem import <文件>` | 把导出包合并进本机 Vault；默认只预演，加 `--yes` 才写入 | 不需要 |
+| `omem remote` / `omem sync` | 连接自建的中心库（fast-note-sync-service），和它双向同步；登录后各宿主在后台自动同步（见下节） | 不需要 |
 | `omem projects` | 列出项目及其在本机的路径和 Git remote，并提示疑似重复的项目；`bind` 把本机的代码目录绑到已有项目；`merge <旧id> <新id>` 合并同一份代码的两个项目 | 不需要 |
 
 | `omem templates` | 检查 `00-System/templates/` 的 14 个模板：当前版 / 旧版未改动 / 改过但字段齐全 / 缺核心字段 / 缺失；`install` 补缺失的，`update` 再升级旧版，`--replace-custom` 连改过的也换掉（先备份） | 不需要 |
@@ -501,6 +502,30 @@ omem import ~/Downloads/obsidian-memory-export-20261127-100000.tar.gz.enc --vaul
 ```sh
 omem projects backfill-remotes
 ```
+
+### 自建中心库同步（omem remote / omem sync）
+
+把一个自建的 [fast-note-sync-service](https://github.com/haierkeys/fast-note-sync-service)（fns）当作中心库，
+每台电脑的 Vault 都和它双向同步，不用再手动导出导入。每台电脑仍保留完整的本地 Vault，检索、入库、Laya 离线照常可用。
+只支持这一个自建中心库。协议实测见 [docs/fns-protocol.md](docs/fns-protocol.md)。
+
+1. 在 fns 的网页后台建一个 vault（例如 `memory`），再建一个只限这个 vault 的 API token：协议 `rest,ws`，功能 `note_rw,file_rw`。
+2. 每台电脑：
+
+```sh
+omem remote add hub https://你的服务器 --vault memory
+omem remote login hub
+omem sync
+omem sync --yes
+```
+
+- `login` 在隐藏输入里粘贴 token，存在 `~/.laya/state/remotes/`（0600），不进 Vault、不显示。非本机地址必须是 HTTPS。
+- 合并规则和 `omem import` 相同：只有一边改过的取改过的一边；两边都改的同一篇，服务器那份放进 `00-System/import-conflicts/`，本地这篇合并并删掉副本之前不上传；`log.md`、`projects.yaml` 按并集上传；删除进服务器回收站。
+- 写笔记走 fns 的 WebSocket（`manualMerge` 模式），其他电脑抢先写过时服务器拒绝（530），不会覆盖，下次同步再合并。
+- 不上传：`transfer: local` 的项目、`import-conflicts/` 和 `template-backups/`、`.obsidian` 等点目录、含疑似密钥的文件（只报文件名和行号）。
+- Laya 标注（`~/.laya/labels*.jsonl`）合并成一份放在服务器的 `.omem/laya/`，不含 `transfer: local` 项目的行；判断头和向量索引各机自己训练、重建。
+- **后台自动同步**：登录后，各宿主每轮的 Hook 最多每 10 分钟在后台跑一次 `omem sync`，`omem ingest complete` 之后立即跑一次，不阻塞对话。有等待合并的笔记、被拦下的文件或同步失败时，下一轮提示里会告诉你一次。`omem remote auto hub off` 关闭这个远端的后台同步，`OBSIDIAN_MEMORY_SYNC=off` 全部关闭。
+- `omem sync status` 只报告不写；`omem sync rollback` 撤销某次同步写进本地的内容；`omem doctor` 显示同步状态。
 
 ## 验证和排障
 
