@@ -15,6 +15,44 @@ const __dirname = path.dirname(__filename);
 const REPO_ROOT = path.resolve(__dirname, "..");
 const SERVICE_PY = path.join(REPO_ROOT, "lib", "laya-service", "service.py");
 
+/**
+ * Copy the Python service (service.py, bert_embed.py, the bundled heads) into ~/.laya/runtime/ and return
+ * the copy's service.py. The service is a detached, long-running process: run from the installed plugin
+ * directory, it pinned that directory (its working directory and lazily imported files), and on Windows
+ * a directory in use cannot be deleted or replaced, so updating the plugin (or OpenClaw clearing its
+ * per-start plugin snapshot) failed and the host could not start again. Copies are keyed by content;
+ * older ones are pruned once they are no longer the newest few (Windows keeps one still in use).
+ */
+export function stageServiceRuntime(layaDir, { sourceDir = path.dirname(SERVICE_PY), keep = 3 } = {}) {
+  const files = fs.readdirSync(sourceDir).filter((n) => /\.(?:py|json)$/u.test(n)).sort();
+  const h = crypto.createHash("sha256");
+  for (const n of files) { h.update(n); h.update("\0"); h.update(fs.readFileSync(path.join(sourceDir, n))); }
+  const root = path.join(layaDir, "runtime");
+  const dir = path.join(root, `service-${h.digest("hex").slice(0, 16)}`);
+  if (!fs.existsSync(path.join(dir, "service.py"))) {
+    fs.mkdirSync(root, { recursive: true, mode: 0o700 });
+    const tmp = `${dir}.${process.pid}.tmp`;
+    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.mkdirSync(tmp, { mode: 0o700 });
+    for (const n of files) fs.copyFileSync(path.join(sourceDir, n), path.join(tmp, n));
+    try { fs.renameSync(tmp, dir); } catch (error) {
+      fs.rmSync(tmp, { recursive: true, force: true });
+      if (!fs.existsSync(path.join(dir, "service.py"))) throw error;
+    }
+  }
+  try {
+    const now = Date.now();
+    fs.utimesSync(dir, new Date(now), new Date(now));
+    const older = fs.readdirSync(root)
+      .filter((n) => n.startsWith("service-") && !n.endsWith(".tmp") && path.join(root, n) !== dir)
+      .map((n) => ({ n, t: fs.statSync(path.join(root, n)).mtimeMs }))
+      .sort((a, b) => b.t - a.t)
+      .slice(Math.max(0, keep - 1));
+    for (const o of older) { try { fs.rmSync(path.join(root, o.n), { recursive: true, force: true }); } catch {} }
+  } catch {}
+  return path.join(dir, "service.py");
+}
+
 export function getLayaDir(customHome = null) {
   const home = customHome || process.env.LAYA_HOME || os.homedir();
   const dir = path.join(home, ".laya");
@@ -524,7 +562,7 @@ export async function startCommand(args = {}) {
   }
 
   const pyArgs = [
-    SERVICE_PY,
+    args.servicePy ?? stageServiceRuntime(layaDir),
     "--backend", backend,
     "--idle-unload-seconds", String(idleUnloadSeconds),
     ...(preload ? ["--preload"] : []),
@@ -558,6 +596,8 @@ export async function startCommand(args = {}) {
     detached: true,
     stdio: ["ignore", "pipe", "pipe"],
     windowsHide: true,
+    // Never the plugin directory: a long-running process's working directory cannot be removed on Windows.
+    cwd: layaDir,
     // Keep the installed plugin directory free of __pycache__/*.pyc.
     env: { ...process.env, ...offlineModelEnv(process.env, modelsForBackend(backend, { model: args.model, embedModel: args.embedModel })), PYTHONDONTWRITEBYTECODE: "1", ...(args.env || {}) }
   });

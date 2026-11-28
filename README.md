@@ -532,6 +532,8 @@ omem sync --yes
 
 ## 验证和排障
 
+**Windows：更新插件后 OpenClaw 起不来**（0.19.1 及更早版本）：Laya 服务是常驻后台进程，旧版本让它在插件目录里运行，而 Windows 不允许删除或替换正被进程使用的目录，于是更新插件（或 OpenClaw 启动时清理上次的插件副本）失败。0.19.2 起 Laya 从 `~/.laya/runtime/` 里的副本运行，不再占用插件目录。已经遇到这个问题的机器，先停掉旧的 Laya（`laya stop`；不行就在任务管理器里结束 Laya 的 `python.exe`），再重新更新插件、启动 OpenClaw；插件目录如果已经删了一半，重新安装插件即可。
+
 ```sh
 npm run check
 npm run check:antigravity
