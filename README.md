@@ -519,11 +519,11 @@ omem sync
 omem sync --yes
 ```
 
-- `login` 在隐藏输入里粘贴 token，存在 `~/.laya/state/remotes/`（0600），不进 Vault、不显示。非本机地址必须是 HTTPS。
+- `login` 在隐藏输入里粘贴 token，先校验连接、vault 和 WebSocket，通过后存进系统的凭据存储：macOS 钥匙串、Linux 桌面钥匙环（`secret-tool`）、Windows DPAPI（只有当前 Windows 用户能解密）。没有这些的机器（如没装桌面的 Linux 服务器）退回 `~/.laya/state/remotes/` 下 0600 权限的文件，登录时会说明。token 不进 Vault、不出现在命令行参数里、不显示。`OMEM_SYNC_TOKEN_STORE=file` 强制用文件。非本机地址必须是 HTTPS。
 - 合并规则和 `omem import` 相同：只有一边改过的取改过的一边；两边都改的同一篇，服务器那份放进 `00-System/import-conflicts/`，本地这篇合并并删掉副本之前不上传；`log.md`、`projects.yaml` 按并集上传；删除进服务器回收站。
 - 写笔记走 fns 的 WebSocket（`manualMerge` 模式），其他电脑抢先写过时服务器拒绝（530），不会覆盖，下次同步再合并。
 - 不上传：`transfer: local` 的项目、`import-conflicts/` 和 `template-backups/`、`.obsidian` 等点目录、含疑似密钥的文件（只报文件名和行号）。
-- Laya 标注（`~/.laya/labels*.jsonl`）合并成一份放在服务器的 `.omem/laya/`，不含 `transfer: local` 项目的行；判断头和向量索引各机自己训练、重建。
+- Laya 训练数据（`~/.laya/labels*.jsonl`、训练好的判断头、`decisions.jsonl`）和向量索引只留在本机，不上传到 fns；迁移到新电脑时再用 `omem export` / `omem import`。
 - **后台自动同步**：登录后，各宿主每轮的 Hook 最多每 10 分钟在后台跑一次 `omem sync`，`omem ingest complete` 之后立即跑一次，不阻塞对话。有等待合并的笔记、被拦下的文件或同步失败时，下一轮提示里会告诉你一次。`omem remote auto hub off` 关闭这个远端的后台同步，`OBSIDIAN_MEMORY_SYNC=off` 全部关闭。
 - `omem sync status` 只报告不写；`omem sync rollback` 撤销某次同步写进本地的内容；`omem doctor` 显示同步状态。
 

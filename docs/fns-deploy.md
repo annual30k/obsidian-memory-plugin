@@ -93,14 +93,14 @@ omem remote login hub
 omem sync
 ```
 
-`omem remote login` 会先检查连接、vault 和 WebSocket 登录，全部通过才保存 token。
+`omem remote login` 会先检查连接、vault 和 WebSocket 登录，全部通过才保存 token。token 存进系统的凭据存储：macOS 钥匙串、Linux 桌面钥匙环（需要 `secret-tool`，Debian/Ubuntu 上的包名是 `libsecret-tools`）、Windows DPAPI。没有桌面钥匙环的 Linux 服务器会退回 0600 权限的文件。
 
 ## 6. 备份与恢复
 
 - **整机备份**：备份 `/srv/fns/storage` 和 `/srv/fns/config` 两个目录即可，SQLite 数据库和附件都在里面。备份时最好先停容器，或者用 SQLite 的在线备份。
 - **单篇恢复**：误删或改坏的笔记，可以在 WebGUI 里从回收站或历史版本恢复，下一次 `omem sync` 会把恢复的版本同步到各台机器。
 - **本机恢复**：某次同步写坏了本地 Vault 时，用 `omem sync rollback` 回到同步前的快照。
-- 每台机器本身就有完整的 Vault 副本。服务器数据全部丢失时，任何一台机器重新 `omem sync` 都能把中心库重建出来（先在 WebGUI 里建好空 vault）。
+- 每台机器本身就有完整的 Vault 副本。服务器数据全部丢失、或换成了新建的 vault 时，普通的 `omem sync` 会发现"大部分文件在服务器上不见了"，**不会删除本地文件**，只给出提示。这时先在 WebGUI 里建好空 vault，再在内容最全的那台机器上运行 `omem sync --reseed --yes`，把本机 Vault 重新上传；其他机器照常 `omem sync`，内容不同的笔记会作为冲突副本保留下来。
 
 ## 7. 检查
 

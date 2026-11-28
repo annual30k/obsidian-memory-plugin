@@ -20,7 +20,7 @@
 | 9 | 删除 | `DELETE /api/note?vault&path` 进回收站；`GET /api/notes?isRecycle=true` 可见；默认保留 90 天（`app.soft-delete-retention-time`） | 实测 + 配置 |
 | 10 | 附件上传 | **REST 可以上传**：`POST /api/file`，multipart 字段 `vault`、`path`、`file`（可选 `ctime`、`mtime`）。`GET /api/file?vault&path` 返回原始字节，实测字节一致。REST 上传同样没有 `baseHash` 检查 | 实测；文档里只写了 GET/DELETE |
 | 11 | 历史版本 | 异步写入，约 `history-save-delay`（10 秒）后出现；每篇最多保留 100 个版本（`history-keep-versions`）。磁盘增长有上限 | 实测 + 配置 |
-| 12 | 路径 | 中文和空格、以 `.` 开头的目录（`.omem/laya/…`）、非 md 文本（`.yaml`、`.jsonl`、`.txt`）都能作为笔记存。**路径区分大小写**：`Wiki/A.md` 与 `wiki/a.md` 是两篇 | 实测 |
+| 12 | 路径 | 中文和空格、以 `.` 开头的目录、非 md 文本（`.yaml`、`.jsonl` 如 `00-System/reconciliation.jsonl`、`.txt`）都能作为笔记存。**路径区分大小写**：`Wiki/A.md` 与 `wiki/a.md` 是两篇 | 实测 |
 | 13 | vault 不存在 | REST **不会自动创建**，返回 code 420 `Note Vault does not exist`。vault 只能在 WebGUI 里建（`POST /api/vault` 仅限 WebGUI 客户端） | 实测 |
 | 14 | 响应格式 | HTTP 状态码几乎总是 200，成败看 body 的 `code`：1 成功，2 创建成功，0 失败（看 `details`），420 vault 不存在，431 已存在，315 权限受限，530 同步冲突 | 实测 |
 
