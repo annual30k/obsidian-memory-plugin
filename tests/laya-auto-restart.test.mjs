@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { EventEmitter } from "node:events";
 import {
   clearServiceStoppedMarker,
@@ -60,8 +61,9 @@ test("automatic restart is locked, detached, throttled, and suppressed by explic
     assert.equal(spawnArgs.args.at(-1), tmpDir);
     assert.equal(spawnArgs.options.detached, true);
     // Windows cannot replace a directory a running process stands in: never start inside the plugin.
-    const pluginRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
-    assert.ok(!path.resolve(spawnArgs.options.cwd).startsWith(pluginRoot), `cwd ${spawnArgs.options.cwd} is inside the plugin`);
+    const pluginRoot = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
+    const cwd = path.resolve(spawnArgs.options.cwd);
+    assert.ok(cwd !== pluginRoot && !cwd.startsWith(pluginRoot + path.sep), `cwd ${spawnArgs.options.cwd} is inside the plugin`);
     assert.equal(requestServiceAutoRestart(serviceFile, { spawn: fakeSpawn, processApi, now: 1001 }).reason, "restart_throttled");
 
     assert.equal(markServiceStopped(serviceFile), true);
@@ -274,10 +276,10 @@ test("first-use missing service does not auto-install or auto-start Laya", async
 test("the Laya service runs from a copy in ~/.laya/runtime, never from the plugin directory", async () => {
   const { stageServiceRuntime } = await import("../scripts/laya-service.mjs");
   const layaDir = fs.mkdtempSync(path.join(os.tmpdir(), "laya-runtime-"));
-  const pluginRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+  const pluginRoot = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
   const servicePy = stageServiceRuntime(layaDir);
   assert.ok(servicePy.startsWith(path.join(layaDir, "runtime")), servicePy);
-  assert.ok(!servicePy.startsWith(pluginRoot));
+  assert.ok(!servicePy.startsWith(pluginRoot + path.sep));
   for (const f of ["service.py", "bert_embed.py", "recall-head.json", "durable-head.json"]) {
     assert.ok(fs.existsSync(path.join(path.dirname(servicePy), f)), f);
   }
@@ -295,7 +297,7 @@ test("the Laya service runs from a copy in ~/.laya/runtime, never from the plugi
 });
 
 test("background processes (digest, hub sync) never start inside the plugin directory", async () => {
-  const pluginRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+  const pluginRoot = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
   const src = [
     fs.readFileSync(path.join(pluginRoot, "lib/memory-router/digest.js"), "utf8"),
     fs.readFileSync(path.join(pluginRoot, "lib/vault-sync/auto.js"), "utf8"),
