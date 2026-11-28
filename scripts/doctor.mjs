@@ -17,6 +17,8 @@ import path from "node:path";
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { INDEX_CACHE_FILE, vaultPathFromRuleText } from "../lib/memory-router/vault-index.js";
+import { describeRemote, listRemotes } from "../lib/vault-sync/remotes.js";
+import { autoSyncDisabled, readSyncStatus } from "../lib/vault-sync/auto.js";
 import { layaHome } from "../lib/memory-router/paths.js";
 import { resolveExtractor, EXTRACTORS } from "../lib/memory-router/llm-extract.js";
 import { binDir } from "../lib/cli-link.js";
@@ -261,7 +263,21 @@ export function collect({ home = os.homedir(), env = process.env, packageVersion
     else { omem.target = path.resolve(omemDir, fs.readlinkSync(omem.path)); omem.linked = true; }
   } catch {}
   if (omem.linked && omem.target && !fs.existsSync(omem.target)) issues.push(`omem command points to a missing file: ${omem.target}; re-run a host setup script`);
-  return { packageVersion, envVault, hosts, laya, omem, digest, issues };
+  // Sync with the memory hub (omem remote / omem sync).
+  const syncVault = distinct[0] ?? null;
+  const sync = { remotes: listRemotes({ layaDir }).map(describeRemote), disabled: autoSyncDisabled(env), vault: syncVault, status: null };
+  if (syncVault && sync.remotes.some((r) => r.loggedIn)) {
+    const st = readSyncStatus(syncVault, { layaDir });
+    if (st?.at) sync.status = { remote: st.remote, at: st.at, ok: st.ok, auto: st.auto, pushed: st.pushed, pulled: st.pulled, waiting: (st.waiting ?? []).length, blocked: (st.blocked ?? []).length, failed: (st.failed ?? []).length + (st.raced ?? []).length, error: st.error };
+  }
+  for (const r of sync.remotes) if (!r.loggedIn) issues.push(`Sync: remote ${r.name} has no token; run 'omem remote login ${r.name}'`);
+  if (sync.remotes.filter((r) => r.loggedIn).length > 1) issues.push("Sync: several remotes are logged in, so background sync is off; keep one (omem remote remove <name>)");
+  const st = sync.status;
+  if (st?.error) issues.push(`Sync: the last sync failed (${st.error}); 'omem remote status' checks the connection`);
+  if (st?.waiting) issues.push(`Sync: ${st.waiting} note(s) changed on two machines wait for a merge under 00-System/import-conflicts/; 'omem sync status' lists them`);
+  if (st?.blocked) issues.push(`Sync: ${st.blocked} file(s) are not uploaded because they contain credential-looking lines; 'omem sync status' lists them`);
+  if (st?.failed) issues.push(`Sync: ${st.failed} file(s) could not be synced last time; run 'omem sync' to retry`);
+  return { packageVersion, envVault, hosts, laya, omem, digest, sync, issues };
 }
 
 function render(report, stdout) {
@@ -285,6 +301,12 @@ function render(report, stdout) {
   w(`Session digest: ${d.queuedSessions} queued session(s)${d.waiterAlive ? ", waiting to digest" : ""}; last run ${d.lastRun ?? "never"}; ` +
     `${d.written7d} candidate(s) staged in the last 7 days${d.held ? `; ${d.held} held (no project)` : ""}; ` +
     `extraction: ${d.extractor ?? (d.extractorSetting === "off" ? "off (keyword selection)" : "none found (keyword selection)")}`);
+  const sy = report.sync;
+  if (sy) {
+    if (!sy.remotes.length) w("Memory hub sync: not set up (omem remote add <name> <url>, then omem remote login <name>)");
+    for (const r of sy.remotes) w(`Memory hub sync: ${r.name} ${r.url} vault ${r.vault}; ${r.loggedIn ? "logged in" : "no token"}; background ${sy.disabled ? "off (OBSIDIAN_MEMORY_SYNC)" : r.auto ? "on" : "off"}`);
+    if (sy.status) w(`  last sync ${sy.status.at}${sy.status.auto ? " (background)" : ""}: ${sy.status.pushed} up, ${sy.status.pulled} written here${sy.status.waiting ? `, ${sy.status.waiting} waiting for a merge` : ""}${sy.status.error ? `, failed: ${sy.status.error}` : ""}`);
+  }
   if (d.backfillPausedUntil) w(`Vault embeddings: backfill paused until ${d.backfillPausedUntil} after a slow or failed retriever call`);
   w(report.issues.length ? `\n${report.issues.length} issue(s):` : "\nNo issues found.");
   for (const i of report.issues) w(`  - ${i}`);

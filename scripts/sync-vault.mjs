@@ -16,8 +16,10 @@ import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { resolveVaultPath } from "../lib/memory-router/vault-index.js";
 import { createFnsClient } from "../lib/vault-sync/fns.js";
-import { pickRemote } from "../lib/vault-sync/remotes.js";
+import { peerOf, pickRemote } from "../lib/vault-sync/remotes.js";
+import { readSynced } from "../lib/vault-transfer/sync-base.js";
 import { applySync, lockSync, planSync, summarize } from "../lib/vault-sync/sync.js";
+import { markAutoFinished, writeSyncStatus } from "../lib/vault-sync/auto.js";
 import { main as importMain } from "./import-vault.mjs";
 import { refreshVaultIndex } from "./index-vault.mjs";
 import { exitAfterFlush } from "../lib/exit-after-flush.js";
@@ -30,10 +32,13 @@ const USAGE = `Usage:
 
 Options:
   --yes                    apply: write the Vault, then push to and delete on the server
+  --first                  this machine joins the hub for the first time (refused if it has synced with it before):
+                           files are added both ways, notes that differ are parked, nothing is deleted anywhere
   --pull-only / --push-only  one direction only
   --only-project <id>      sync only this project (repeatable); 10-Global is then left out unless --with-global
   --with-global / --no-global  include / leave out 10-Global
   --no-index               do not refresh the Laya vector index after pulling
+  --no-laya                leave out the Laya label files (~/.laya/labels*.jsonl)
   --allow-mass-delete      allow deleting more than half of the remote's files in one sync
   --json                   print the result as JSON
 
@@ -41,7 +46,7 @@ Set up a remote first: omem remote add <name> <url>, then omem remote login <nam
 `;
 
 export function parseArgs(argv = []) {
-  const opts = { command: "sync", remote: null, vaultPath: null, yes: false, direction: "both", onlyProjects: [], withGlobal: undefined, noIndex: false, allowMassDelete: false, json: false, help: false };
+  const opts = { command: "sync", remote: null, vaultPath: null, yes: false, direction: "both", onlyProjects: [], withGlobal: undefined, noIndex: false, allowMassDelete: false, json: false, help: false, auto: false, withLaya: true, first: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (i === 0 && (a === "status" || a === "rollback")) opts.command = a;
@@ -54,6 +59,9 @@ export function parseArgs(argv = []) {
     else if (a === "--no-global") opts.withGlobal = false;
     else if (a === "--with-global") opts.withGlobal = true;
     else if (a === "--no-index") opts.noIndex = true;
+    else if (a === "--no-laya") opts.withLaya = false;
+    else if (a === "--first") opts.first = true;
+    else if (a === "--auto") { opts.auto = true; opts.yes = true; }
     else if (a === "--allow-mass-delete") opts.allowMassDelete = true;
     else if (a === "--json") opts.json = true;
     else if (a === "--help" || a === "-h") opts.help = true;
@@ -84,6 +92,7 @@ function printReport(s, out, { applied, result }) {
     line(out, "conflicts (both sides changed; server copy parked)", p.conflicts.map((c) => `${c.rel} <- ${c.copy}`));
     line(out, "deleted on the server but edited here (kept)", p.deleteConflicts);
     line(out, "folders created here", p.dirs);
+    line(out, "Laya labels from other machines", s.laya.pull.map((l) => `${l.name}: ${l.added}`));
     if (!p.add.length && !p.fastForward.length && !p.merged.length && !p.renamed.length && !p.deletedThere.length && !p.conflicts.length && !p.dirs.length) out.write("  nothing to pull\n");
   }
   if (s.direction !== "pull") {
@@ -91,8 +100,9 @@ function printReport(s, out, { applied, result }) {
     line(out, "create", s.push.filter((p) => p.op === "create").map((p) => p.rel));
     line(out, "update", s.push.filter((p) => p.op === "update").map((p) => `${p.rel}${p.union ? " (union of both sides)" : ""}`));
     line(out, "folders to create", s.folders);
+    line(out, "Laya labels (rows only this machine has)", s.laya.push.map((l) => `${l.name}: ${l.added}`));
     line(out, "move to the server's recycle bin", s.delete);
-    if (!s.push.length && !s.delete.length && !s.folders.length) out.write("  nothing to push\n");
+    if (!s.push.length && !s.delete.length && !s.folders.length && !s.laya.push.length) out.write("  nothing to push\n");
   }
   line(out, "NOT pushed: credential-looking lines (values not shown)", s.blocked.map((b) => `${b.rel}: line ${b.lines.join(", ")} (${b.kinds.join(", ")})`));
   line(out, "waiting for a merge (delete the parked copy once merged; the next sync pushes the result)", s.waiting.map((w) => `${w.rel}${w.copy ? ` <- ${w.copy}` : ""}${w.reason ? ` (${w.reason})` : ""}`));
@@ -102,6 +112,7 @@ function printReport(s, out, { applied, result }) {
   for (const w of s.warnings) out.write(`Warning: ${w}\n`);
   if (result) {
     if (result.snapshot) out.write(`Undo what this sync wrote here: omem sync rollback ${result.snapshot}\n`);
+    if (result.rounds > 1) out.write(`Another machine wrote in between; merged and pushed again (${result.rounds} rounds).\n`);
     line(out, "changed on the server meanwhile; run omem sync again", result.conflicts);
     line(out, "failed", result.failed.map((f) => `${f.rel}: ${f.error}`));
   }
@@ -124,21 +135,49 @@ export async function main(argv = process.argv.slice(2), out = process.stdout, e
   const apply = opts.yes && opts.command !== "status";
   let release = null;
   try {
+    if (opts.first && Object.keys(readSynced(vaultPath, { peer: peerOf(remote), ...where })).length) {
+      throw new Error(`this Vault has synced with ${remote.name} before; run omem sync without --first`);
+    }
     if (apply) release = lockSync(vaultPath, remote, where);
-    const sp = await planSync({
+    const plan = () => planSync({
       vaultPath, remote, backend, direction: opts.direction, onlyProjects: opts.onlyProjects,
-      withGlobal: opts.withGlobal, allowMassDelete: opts.allowMassDelete, ...where, ...(deps.now ? { now: deps.now } : {})
+      withGlobal: opts.withGlobal, allowMassDelete: opts.allowMassDelete, withLaya: opts.withLaya, ...where, ...(deps.now ? { now: deps.now } : {})
     });
+    const sp = await plan();
     const s = summarize(sp);
     let result = null;
     let indexResult = null;
     if (apply) {
       result = await applySync(sp, { backend, ...(deps.now ? { now: deps.now } : {}) });
+      // Another machine wrote some of the same notes in between (the hub answered 530): pull and merge
+      // those, then push again, up to three rounds in all. What still collides is reported.
+      result.rounds = 1;
+      let last = s;
+      while (result.conflicts.length && result.rounds < 3) {
+        const again = await plan();
+        const r = await applySync(again, { backend, ...(deps.now ? { now: deps.now } : {}) });
+        last = summarize(again);
+        for (const k of ["pushed", "folders", "deleted", "failed"]) result[k].push(...r[k]);
+        result.laya.pulled.push(...r.laya.pulled);
+        result.laya.pushed.push(...r.laya.pushed);
+        result.pulled += r.pulled;
+        result.snapshot ??= r.snapshot;
+        result.conflicts = r.conflicts;
+        result.rounds++;
+      }
+      s.waiting = last.waiting;
+      s.blocked = last.blocked;
+      writeSyncStatus(vaultPath, remote, {
+        auto: opts.auto, waiting: s.waiting, blocked: s.blocked, failed: result.failed, raced: result.conflicts,
+        pushed: result.pushed.length, pulled: result.pulled
+      }, where);
       if (result.pulled > 0 && !opts.noIndex) {
         try { indexResult = await (deps.refreshIndex ?? refreshVaultIndex)({ vaultPath, ...where }); } catch (error) { indexResult = { ok: false, message: error.message }; }
       }
     }
-    if (opts.json) {
+    if (opts.auto) {
+      // Background run: no one reads stdout; the status file carries what matters.
+    } else if (opts.json) {
       out.write(JSON.stringify({ applied: apply, ...s, result, index: indexResult }, null, 2) + "\n");
     } else {
       printReport(s, out, { applied: apply, result });
@@ -147,11 +186,13 @@ export async function main(argv = process.argv.slice(2), out = process.stdout, e
     const trouble = result && (result.failed.length || result.conflicts.length);
     return trouble ? 2 : 0;
   } catch (error) {
+    if (apply && error.code !== "ELOCKED") writeSyncStatus(vaultPath, remote, { auto: opts.auto, error: error.message }, where);
     err.write(`Error: ${error.message}\n`);
     return 1;
   } finally {
     backend.close?.();
     release?.();
+    if (opts.auto) markAutoFinished(vaultPath, remote, where);
   }
 }
 

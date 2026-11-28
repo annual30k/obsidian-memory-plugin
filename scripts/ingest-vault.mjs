@@ -17,6 +17,7 @@ import { fileURLToPath } from "node:url";
 import { resolveVaultPath } from "../lib/memory-router/vault-index.js";
 import { citingNotes, completeCandidates, deviceName, freezeCandidates, rawRel, readCandidate, renderRaw } from "../lib/vault-ingest.js";
 import { normalizeEol } from "../lib/vault-templates.js";
+import { maybeAutoSync } from "../lib/vault-sync/auto.js";
 import { exitAfterFlush } from "../lib/exit-after-flush.js";
 
 const USAGE = `Usage:
@@ -78,6 +79,11 @@ export function main(argv = process.argv.slice(2), out = process.stdout, err = p
   const results = opts.command === "freeze"
     ? freezeCandidates(vaultPath, opts.ids, { apply: opts.yes })
     : completeCandidates(vaultPath, opts.ids, { apply: opts.yes });
+  // A finished ingest is what other machines are waiting for: sync it to the memory hub now (in the
+  // background, only when a remote is logged in).
+  if (opts.command === "complete" && opts.yes && results.some((r) => r.state === "completed")) {
+    (deps.autoSync ?? maybeAutoSync)({ vaultPath, force: true });
+  }
   if (opts.json) { out.write(JSON.stringify({ applied: opts.yes, device: deviceName(), results }, null, 2) + "\n"); return results.some((r) => r.state === "blocked" || r.state === "refused") ? 2 : 0; }
   const verb = opts.yes ? "" : "would be ";
   for (const r of results) {
