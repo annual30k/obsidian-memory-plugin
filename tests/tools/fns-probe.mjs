@@ -88,7 +88,7 @@ try {
   const folders = await client.listFolders();
   check("empty folders are kept and listed", folders.includes("20-Projects/p/checkpoints"));
 
-  for (const p of ["wiki/中文 笔记.md", ".omem/laya/labels.jsonl", "00-System/projects.yaml"]) {
+  for (const p of ["wiki/中文 笔记.md", "00-System/reconciliation.jsonl", "00-System/projects.yaml"]) {
     const r = await client.putNote(p, `x ${p}\n`, "");
     check(`path accepted: ${p}`, r.ok === true);
   }

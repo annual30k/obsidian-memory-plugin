@@ -16,7 +16,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { addRemote, describeRemote, listRemotes, pickRemote, readRemote, removeRemote, setRemoteAuto, setRemoteToken } from "../lib/vault-sync/remotes.js";
+import { addRemote, describeRemote, hasToken, listRemotes, pickRemote, readRemote, removeRemote, resolveToken, setRemoteAuto, setRemoteToken } from "../lib/vault-sync/remotes.js";
 import { createFnsClient } from "../lib/vault-sync/fns.js";
 import { promptHidden } from "../lib/vault-transfer/passphrase.js";
 import { readSyncStatus } from "../lib/vault-sync/auto.js";
@@ -36,7 +36,9 @@ right after "omem ingest complete". OBSIDIAN_MEMORY_SYNC=off turns that off ever
 
 Create the vault and an API token in the fast-note-sync-service web interface first. The token should
 allow protocols rest,ws and functions note_rw,file_rw, limited to that vault. It is read from
-OMEM_SYNC_TOKEN, --token-file, or a hidden prompt, stored in ~/.laya/state/remotes/ (0600) and never shown.
+OMEM_SYNC_TOKEN, --token-file, or a hidden prompt and never shown. It is kept in the system credential
+store (macOS Keychain, the Linux desktop keyring via secret-tool, Windows DPAPI); where there is none,
+in ~/.laya/state/remotes/<name>.json (0600). OMEM_SYNC_TOKEN_STORE=file forces the file.
 `;
 
 export function parseArgs(argv = []) {
@@ -94,7 +96,7 @@ export async function main(argv = process.argv.slice(2), out = process.stdout, e
       const all = listRemotes(where).map(describeRemote);
       if (opts.json) { out.write(JSON.stringify(all, null, 2) + "\n"); return 0; }
       if (!all.length) { out.write("No sync remote yet (omem remote add <name> <url>).\n"); return 0; }
-      for (const r of all) out.write(`${r.name}\t${r.url}\tvault ${r.vault}\t${r.loggedIn ? "logged in" : "not logged in"}\tauto ${r.auto ? "on" : "off"}\n`);
+      for (const r of all) out.write(`${r.name}\t${r.url}\tvault ${r.vault}\t${r.loggedIn ? `logged in (token in ${r.tokenStore})` : "not logged in"}\tauto ${r.auto ? "on" : "off"}\n`);
       return 0;
     }
     if (opts.command === "add") {
@@ -114,8 +116,9 @@ export async function main(argv = process.argv.slice(2), out = process.stdout, e
         out.write(`Token NOT saved for ${name}; the check found problems:\n${check.problems.map((p) => `  - ${p}`).join("\n")}\n`);
         return 1;
       }
-      setRemoteToken(name, token, where);
-      out.write(`Logged in to ${name} (fns ${check.version}, vault ${check.vault}, REST and WebSocket OK). Token stored in ~/.laya/state/remotes/ (0600).\n`);
+      const kept = setRemoteToken(name, token, { ...where, ...(deps.store ? { store: deps.store } : {}) });
+      out.write(`Logged in to ${name} (fns ${check.version}, vault ${check.vault}, REST and WebSocket OK). Token stored in ${kept.label}.\n`);
+      if (kept.fellBack) out.write(`Note: not in the system credential store (${kept.fellBack}); it is in ~/.laya/state/remotes/${name}.json (0600).\n`);
       return 0;
     }
     if (opts.command === "status") {
@@ -124,7 +127,9 @@ export async function main(argv = process.argv.slice(2), out = process.stdout, e
       const results = [];
       const vaultPath = opts.vaultPath ? path.resolve(opts.vaultPath) : (deps.vaultPath ?? resolveVaultPath());
       for (const r of remotes) {
-        const res = await checkRemote(r, { client: deps.client ?? null });
+        const token = hasToken(r) ? resolveToken(r, deps.store ? { store: deps.store } : {}) : null;
+        const res = await checkRemote({ ...r, token }, { client: deps.client ?? null });
+        if (hasToken(r) && !token) res.problems.unshift(`the token could not be read from ${r.tokenStore}; log in again (omem remote login ${r.name})`);
         const st = vaultPath ? readSyncStatus(vaultPath, { remote: r.name, ...where }) : null;
         res.lastSync = st?.at ? { at: st.at, auto: st.auto, ok: st.ok, pushed: st.pushed, pulled: st.pulled, waiting: (st.waiting ?? []).length, error: st.error } : null;
         results.push(res);
@@ -148,7 +153,7 @@ export async function main(argv = process.argv.slice(2), out = process.stdout, e
     if (opts.command === "remove") {
       const [name] = opts.args;
       if (!name) { err.write(USAGE); return 1; }
-      out.write(removeRemote(name, where) ? `Removed remote ${name} (its token is deleted here; the server and the Vault are unchanged).\n` : `No remote named ${name}.\n`);
+      out.write(removeRemote(name, { ...where, ...(deps.store ? { store: deps.store } : {}) }) ? `Removed remote ${name} (its token is deleted here, credential store included; the server and the Vault are unchanged).\n` : `No remote named ${name}.\n`);
       return 0;
     }
     err.write(`Unknown remote command: ${opts.command}\n${USAGE}`);

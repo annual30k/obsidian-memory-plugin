@@ -20,8 +20,12 @@ one hub; other storage backends are not supported.
    omem sync --yes
    ```
 
-   The token is stored in `~/.laya/state/remotes/hub.json` (0600), never in the
-   Vault, never printed. Never ask the user for it or type it yourself.
+   The token goes to the system credential store (macOS Keychain, the Linux
+   desktop keyring through `secret-tool`, Windows DPAPI); where there is none
+   (for example a Linux server without a keyring), to
+   `~/.laya/state/remotes/hub.json` (0600), and login says so. It is never in the
+   Vault, never on a command line, never printed. Never ask the user for it or
+   type it yourself. `OMEM_SYNC_TOKEN_STORE=file` forces the file.
    HTTPS is required except on this machine (`--allow-http` overrides).
 3. The first machine uploads its Vault; the others pull it. A machine that
    already has its own Vault merges like an import with no shared history: new
@@ -51,10 +55,10 @@ Never uploaded: projects marked `transfer: local`, `00-System/import-conflicts/`
 and `template-backups/`, dot folders (`.obsidian`, `.claude`, ...), files with a
 credential-looking line (reported with path and line number only).
 
-Laya labels (`~/.laya/labels*.jsonl`) are shared as one line-merged copy per
-file under `.omem/laya/` on the hub, without rows of `transfer: local` projects
-(`--no-laya` leaves them out). Trained heads and the vector index stay per
-machine.
+Laya training data (`~/.laya/labels*.jsonl`, trained heads, `decisions.jsonl`)
+and the vector index stay local per machine and are never synced to the hub
+(any `.omem/` folder on the hub is ignored; use `omem export` / `omem import`
+when migrating Laya data to a new machine).
 
 ## Background sync
 
@@ -76,7 +80,7 @@ credential-looking lines, or a failed run. When notes wait for a merge:
 
 ## Commands
 
-- `omem sync [--yes] [--pull-only | --push-only] [--only-project <id>] [--no-global] [--no-laya] [--no-index] [--json]`
+- `omem sync [--yes] [--pull-only | --push-only] [--only-project <id>] [--no-global] [--no-index] [--json]`
 - `omem sync status`: the same report, never writes.
 - `omem sync rollback [<snapshot>] [--yes]`: undo what a sync wrote into this
   Vault (the pre-sync snapshot, as `omem import rollback`). The hub keeps note
@@ -84,6 +88,11 @@ credential-looking lines, or a failed run. When notes wait for a merge:
 - `omem remote list | add | login | status | auto <name> on|off | remove`
 - `omem doctor` shows the remote, background state and the last sync.
 
+If most of what this Vault agreed with the hub is gone from it (the hub was
+emptied, replaced or restored from an old backup), a sync deletes nothing here
+and says so; `omem sync --reseed --yes` then uploads this Vault again (it
+forgets the old agreement, adds files both ways and parks differing notes).
+Writes through a symbolic link that leads outside the Vault are skipped.
 A sync refuses to delete more than half of the hub's files at once
 (`--allow-mass-delete`), and a two-way sync treats a sync record whose files
 are mostly gone as stale and brings the files back instead of deleting them.

@@ -17,7 +17,7 @@ const write = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: tr
 
 function loggedIn(layaDir) {
   addRemote("hub", "https://memory.example.test", { layaDir });
-  setRemoteToken("hub", "tok", { layaDir });
+  setRemoteToken("hub", "tok-abcdefgh", { layaDir });
   return { name: "hub", url: "https://memory.example.test", vault: "memory" };
 }
 
@@ -31,7 +31,7 @@ test("background sync: off without a logged-in remote, throttled, forced after a
   addRemote("hub", "https://memory.example.test", { layaDir });
   assert.equal(maybeAutoSync({ vaultPath: vault, layaDir, spawn, now: t0, env: {} }), "no-remote", "no token yet");
   const remote = { name: "hub" };
-  setRemoteToken("hub", "tok", { layaDir });
+  setRemoteToken("hub", "tok-abcdefgh", { layaDir });
 
   assert.equal(maybeAutoSync({ vaultPath: vault, layaDir, spawn, now: t0, env: {} }), "started");
   assert.ok(runs[0].includes("--auto") && runs[0].includes(vault) && runs[0].includes("hub"));
@@ -77,8 +77,12 @@ test("what a sync left for the user is told once per situation, as a hint on any
   assert.match(buildGuidance({ vaultPath: vault, cliPath: "obsidian" }, decision), /memory hub/u, "compact skip block too");
 });
 
-test("Laya labels: one line-merged copy per file; rows of projects that stay here never leave", async () => {
-  const notes = new Map();
+test("Laya training data stays local during sync; server .omem/ entries are ignored", async () => {
+  const remoteLabelContent = JSON.stringify({ text: "from-other-machine", project_id: "alpha-1", label: "recall" }) + "\n";
+  const notes = new Map([
+    [".omem/laya/labels.jsonl", { content: remoteLabelContent, fnsHash: fnsHash32(remoteLabelContent), lastTime: 1 }]
+  ]);
+  const deletedNotes = [];
   let clock = 1;
   const backend = {
     listNotes: async () => [...notes].map(([p, n]) => ({ path: p, lastTime: n.lastTime })),
@@ -90,39 +94,35 @@ test("Laya labels: one line-merged copy per file; rows of projects that stay her
       notes.set(p, { content, fnsHash: fnsHash32(content), lastTime: ++clock });
       return { ok: true, lastTime: clock, fnsHash: fnsHash32(content) };
     },
-    putFile: async () => ({}), createFolder: async () => {}, deleteNote: async () => {}, deleteFile: async () => {}, close() {}
+    putFile: async () => ({}), createFolder: async () => {},
+    deleteNote: async (p) => { deletedNotes.push(p); notes.delete(p); },
+    deleteFile: async () => {}, close() {}
   };
   const remote = { name: "hub", url: "https://memory.example.test", vault: "memory" };
-  const mk = (local) => {
-    const root = tmp("laya-m-");
-    const vault = path.join(root, "vault");
-    write(path.join(vault, "00-System", "projects.yaml"), `projects:\n  - id: alpha-1\n    roots:\n      - "/w/a"\n${local ? `  - id: ${local}\n    roots:\n      - "/w/s"\n    transfer: local\n` : ""}`);
-    write(path.join(vault, "10-Global", "log.md"), "# Log\n");
-    return { vault, layaDir: path.join(root, "laya") };
-  };
-  const run = async (m) => { const sp = await planSync({ vaultPath: m.vault, remote, backend, layaDir: m.layaDir }); await applySync(sp, { backend }); return summarize(sp); };
-  const a = mk("secret-2");
-  write(path.join(a.layaDir, "labels.jsonl"), [
-    JSON.stringify({ text: "a1", project_id: "alpha-1", label: "recall" }),
-    JSON.stringify({ text: "s1", project_id: "secret-2", label: "recall" }),
-    JSON.stringify({ text: "g1", scope: "global", label: "skip" })
-  ].join("\n") + "\n");
-  const ra = await run(a);
-  assert.deepEqual(ra.laya.push.map((l) => l.name), ["labels.jsonl"]);
-  const up = notes.get(".omem/laya/labels.jsonl").content;
-  assert.match(up, /"a1"/u);
-  assert.match(up, /"g1"/u);
-  assert.ok(!up.includes("secret-2"), "a transfer: local project's rows stay home");
+  const root = tmp("laya-local-");
+  const vault = path.join(root, "vault");
+  const layaDir = path.join(root, "laya");
+  write(path.join(vault, "00-System", "projects.yaml"), "projects:\n  - id: alpha-1\n    roots:\n      - \"/w/a\"\n");
+  write(path.join(vault, "10-Global", "log.md"), "# Log\n");
 
-  const b = mk(null);
-  write(path.join(b.layaDir, "labels.jsonl"), JSON.stringify({ text: "b1", project_id: "alpha-1", label: "skip" }) + "\n");
-  await run(b);
-  const bl = fs.readFileSync(path.join(b.layaDir, "labels.jsonl"), "utf8");
-  for (const t of ["a1", "g1", "b1"]) assert.match(bl, new RegExp(`"${t}"`, "u"));
-  await run(a);
-  assert.match(fs.readFileSync(path.join(a.layaDir, "labels.jsonl"), "utf8"), /"b1"/u);
-  for (const m of [a, b]) {
-    const s = await run(m);
-    assert.deepEqual([s.laya.push, s.laya.pull], [[], []], "settled");
-  }
+  const localLabels = JSON.stringify({ text: "local-prompt", project_id: "alpha-1", label: "recall" }) + "\n";
+  write(path.join(layaDir, "labels.jsonl"), localLabels);
+  write(path.join(layaDir, "labels-bootstrap.jsonl"), JSON.stringify({ text: "boot", label: "none" }) + "\n");
+  write(path.join(layaDir, "recall-head.json"), "{\"head\":1}\n");
+  write(path.join(layaDir, "durable-head.json"), "{\"head\":2}\n");
+  write(path.join(layaDir, "decisions.jsonl"), JSON.stringify({ text: "dec", action: "skip" }) + "\n");
+
+  const sp = await planSync({ vaultPath: vault, remote, backend, layaDir });
+  const summary = summarize(sp);
+  const result = await applySync(sp, { backend });
+
+  assert.equal(summary.laya, undefined);
+  assert.equal(result.laya, undefined);
+  assert.ok(notes.has("00-System/projects.yaml"), "Vault registry pushed");
+  assert.ok(notes.has("10-Global/log.md"), "Vault log pushed");
+  assert.deepEqual([...notes.keys()].sort(), [".omem/laya/labels.jsonl", "00-System/projects.yaml", "10-Global/log.md"]);
+  assert.equal(notes.get(".omem/laya/labels.jsonl").content, remoteLabelContent, "pre-existing server .omem/ note left untouched");
+  assert.deepEqual(deletedNotes, [], "pre-existing server .omem/ note not deleted");
+  assert.equal(fs.readFileSync(path.join(layaDir, "labels.jsonl"), "utf8"), localLabels, "local labels unchanged");
+  assert.equal(fs.existsSync(path.join(vault, ".omem/laya/labels.jsonl")), false, "server .omem/ not pulled into local Vault");
 });

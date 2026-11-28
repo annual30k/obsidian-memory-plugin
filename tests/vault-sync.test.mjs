@@ -6,7 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { applySync, planSync, summarize } from "../lib/vault-sync/sync.js";
-import { checkServerUrl, fnsHash32 } from "../lib/vault-sync/fns.js";
+import { checkServerUrl, createFnsClient, fnsHash32 } from "../lib/vault-sync/fns.js";
 import { addRemote, describeRemote, peerOf, readRemote, remotesDir, setRemoteToken } from "../lib/vault-sync/remotes.js";
 import { main as syncMain } from "../scripts/sync-vault.mjs";
 import { main as remoteMain } from "../scripts/remote-vault.mjs";
@@ -33,7 +33,7 @@ function mockServer() {
         kind: "mock",
         listNotes: async () => [...notes].map(([p, n]) => ({ path: p, lastTime: n.lastTime, version: 0 })),
         getNote: async (p) => { calls.getNote++; const n = notes.get(p); return { content: n.content, fnsHash: n.fnsHash, lastTime: n.lastTime }; },
-        listFiles: async () => [...files].map(([p, f]) => ({ path: p, lastTime: f.lastTime, fnsHash: f.fnsHash, size: f.data.length })),
+        listFiles: async () => [...files].map(([p, f]) => ({ path: p, lastTime: f.lastTime, fnsHash: f.fnsHash, size: f.size ?? f.data.length })),
         getFile: async (p) => { calls.getFile++; return Buffer.from(files.get(p).data); },
         fileInfo: async (p) => (files.has(p) ? { fnsHash: files.get(p).fnsHash, lastTime: files.get(p).lastTime } : null),
         async putNote(p, content, baseHash) {
@@ -313,15 +313,15 @@ test("remotes: HTTPS required off this machine, token stored 0600 and never show
   assert.throws(() => checkServerUrl("https://u:p@x.test"), /credentials/u);
   const layaDir = tmp("sync-laya-");
   addRemote("hub", "https://memory.example.test", { layaDir });
-  setRemoteToken("hub", "tok-123", { layaDir });
+  setRemoteToken("hub", "tok-12345678", { layaDir });
   const file = path.join(remotesDir({ layaDir }), "hub.json");
   if (process.platform !== "win32") assert.equal(fs.statSync(file).mode & 0o777, 0o600);
-  assert.equal(readRemote("hub", { layaDir }).token, "tok-123");
-  assert.ok(!JSON.stringify(describeRemote(readRemote("hub", { layaDir }))).includes("tok-123"));
+  assert.equal(readRemote("hub", { layaDir }).token, "tok-12345678");
+  assert.ok(!JSON.stringify(describeRemote(readRemote("hub", { layaDir }))).includes("tok-12345678"));
   assert.equal(peerOf(readRemote("hub", { layaDir })), "fns:memory.example.test/memory");
   const out = sink();
   await remoteMain(["list"], out, sink(), { layaDir });
-  assert.ok(!out.text.includes("tok-123"));
+  assert.ok(!out.text.includes("tok-12345678"));
   assert.match(out.text, /logged in/u);
 });
 
@@ -415,4 +415,99 @@ test("omem remote login keeps a token only when it works; status shows the last 
   const after = sink();
   await remoteMain(["status"], after, sink(), { layaDir, vaultPath: vault, client: client(["memory"]) });
   assert.match(after.text, /last sync .*3 up, 1 written here, 1 waiting for a merge/u);
+});
+
+test("server paths are untrusted: unsafe names, letter-case twins and huge files are never written here", async () => {
+  const server = mockServer();
+  const a = machine("sync-a-");
+  makeVault(a.vault);
+  await sync(a, server);
+  server.poke("10-Global/evil\\..\\..\\x.md", "bad\n");
+  server.poke("10-Global/CON.md", "bad\n");
+  server.poke("10-Global/a:b.md", "bad\n");
+  server.poke("10-Global/Twin.md", "upper\n");
+  server.poke("10-Global/twin.md", "lower\n");
+  server.files.set("10-Global/huge.bin", { data: Buffer.from([1]), size: 300 * 1024 * 1024, fnsHash: "h", lastTime: 9 });
+  const b = machine("sync-b-");
+  const r = await sync(b, server);
+  for (const bad of ["CON.md", "a:b.md", "huge.bin"]) assert.ok(!fs.existsSync(P(b, `10-Global/${bad}`)), bad);
+  assert.ok(!fs.readdirSync(P(b, "10-Global")).some((n) => n.includes("evil")));
+  const twins = fs.readdirSync(P(b, "10-Global")).filter((n) => n.toLowerCase() === "twin.md");
+  assert.equal(twins.length, 1);
+  assert.equal(read(P(b, `10-Global/${twins[0]}`)), "upper\n", "the first in sort order is kept");
+  assert.ok(r.summary.warnings.filter((w) => /unsafe name|letter case|limit/u.test(w)).length >= 5, JSON.stringify(r.summary.warnings));
+  // And nothing here is pushed over the twin that was left alone.
+  const again = await sync(b, server);
+  assert.equal(server.notes.get("10-Global/twin.md").content, "lower\n");
+  assert.ok(!again.summary.push.some((p) => p.rel.toLowerCase() === "10-global/twin.md"));
+});
+
+test("a note edited while a sync runs is not overwritten: the pull is abandoned and nothing is written", async () => {
+  const server = mockServer();
+  const a = machine("sync-a-");
+  makeVault(a.vault);
+  await sync(a, server);
+  const b = machine("sync-b-");
+  await sync(b, server);
+  write(P(a, NOTE), "newer on A\n");
+  await sync(a, server);
+  const backend = server.client();
+  const sp = await planSync({ vaultPath: b.vault, remote: REMOTE, backend, layaDir: b.layaDir });
+  assert.ok(summarize(sp).pull.fastForward.includes(NOTE));
+  write(P(b, NOTE), "the agent just wrote this\n");
+  await assert.rejects(applySync(sp, { backend }), (e) => e.code === "ECHANGED");
+  assert.equal(read(P(b, NOTE)), "the agent just wrote this\n");
+  const next = await sync(b, server);
+  assert.equal(next.summary.pull.conflicts[0]?.rel, NOTE, "the next run sees both changed and parks a copy");
+});
+
+test("the fns client never follows redirects (the token would go with them)", async () => {
+  const seen = [];
+  const fetchImpl = async (url, init) => { seen.push(init.redirect); return new Response(JSON.stringify({ code: 1, data: { version: "3.6.1" } }), { headers: { "content-type": "application/json" } }); };
+  const c = createFnsClient({ url: "https://memory.example.test", token: "t", vault: "memory", fetchImpl });
+  await c.version();
+  assert.deepEqual(seen, ["error"]);
+});
+
+test("a hub that lost its data does not empty this Vault; --reseed uploads it again", async () => {
+  const server = mockServer();
+  const a = machine("sync-a-");
+  makeVault(a.vault);
+  for (let i = 0; i < 30; i++) write(P(a, `10-Global/n${i}.md`), `n${i}\n`);
+  await sync(a, server);
+  const b = machine("sync-b-");
+  await sync(b, server);
+  server.notes.clear();
+  server.files.clear();
+  const rb = await sync(b, server);
+  assert.ok(fs.existsSync(P(b, "10-Global/n0.md")), "nothing deleted here");
+  assert.ok(fs.existsSync(P(b, NOTE)));
+  assert.ok(rb.summary.warnings.some((w) => /gone from it; nothing is deleted here/u.test(w)), JSON.stringify(rb.summary.warnings));
+  assert.equal(server.notes.size, 0, "and nothing is pushed over it either until asked");
+
+  addRemote("hub", "https://memory.example.test", { layaDir: a.layaDir });
+  const deps = { layaDir: a.layaDir, backend: server.client(), refreshIndex: async () => ({ ok: true }) };
+  const err = sink();
+  assert.equal(await syncMain(["--vault", a.vault, "--reseed"], sink(), err, deps), 1, "reseed needs --yes");
+  assert.equal(await syncMain(["--vault", a.vault, "--reseed", "--yes", "--no-index"], sink(), sink(), { ...deps, backend: server.client() }), 0);
+  assert.ok(server.notes.has("10-Global/n29.md") && server.notes.has(NOTE), "uploaded again");
+  const after = await sync(b, server);
+  assert.deepEqual(after.summary.pull.deletedThere, []);
+  assert.ok(fs.existsSync(P(b, "10-Global/n0.md")));
+});
+
+test("nothing is written through a symbolic link that leads outside the Vault", async (t) => {
+  if (process.platform === "win32") return t.skip("symlinks need privileges on Windows");
+  const server = mockServer();
+  const a = machine("sync-a-");
+  makeVault(a.vault);
+  await sync(a, server);
+  const b = machine("sync-b-");
+  makeVault(b.vault);
+  const outsideDir = tmp("sync-outside-");
+  fs.symlinkSync(outsideDir, P(b, "10-Global/linked"));
+  server.poke("10-Global/linked/evil.md", "planted\n");
+  const r = await sync(b, server);
+  assert.equal(fs.readdirSync(outsideDir).length, 0, "nothing landed outside");
+  assert.ok(r.summary.warnings.some((w) => /symbolic link/u.test(w)), JSON.stringify(r.summary.warnings));
 });

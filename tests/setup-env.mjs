@@ -7,6 +7,8 @@ import { join } from "node:path";
 process.env.OBSIDIAN_MEMORY_DECISION_LOG = "off";
 // Never start a background session digest from a test process (tests call runDigest directly).
 process.env.OBSIDIAN_MEMORY_DIGEST = "off";
+// Sync tokens: never the real macOS Keychain / desktop keyring / DPAPI from a test.
+process.env.OMEM_SYNC_TOKEN_STORE = "file";
 if (!process.env.OBSIDIAN_MEMORY_TEST_CACHE) {
   process.env.OBSIDIAN_MEMORY_TEST_CACHE = mkdtempSync(join(tmpdir(), "om-test-cache-"));
 }
