@@ -16,7 +16,7 @@ import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { resolveVaultPath } from "../lib/memory-router/vault-index.js";
 import { createFnsClient } from "../lib/vault-sync/fns.js";
-import { hasToken, peerOf, pickRemote, resolveToken } from "../lib/vault-sync/remotes.js";
+import { hasToken, peerOf, pickRemote, resolveToken, setRemoteProjects } from "../lib/vault-sync/remotes.js";
 import { readSynced } from "../lib/vault-transfer/sync-base.js";
 import { applySync, forgetHub, lockSync, planSync, summarize } from "../lib/vault-sync/sync.js";
 import { markAutoFinished, writeSyncStatus } from "../lib/vault-sync/auto.js";
@@ -34,6 +34,11 @@ const USAGE = `Usage:
   omem sync --yes                                             do it
   omem sync status [--remote <name>] [--json]                 the same report, never writes
   omem sync rollback [snapshot-id] [--list] [--yes]           undo what a sync wrote into this Vault
+  omem sync ignore <project>...                               this machine neither pulls nor pushes these (delete them here freely)
+  omem sync readonly <project>...                             this machine pulls these but never pushes them
+  omem sync include <project>...                              back to normal two-way sync
+  omem sync scope                                             what this machine ignores or keeps read-only
+                                                              (<project> is a project id, or "global" for 10-Global)
   omem sync watch [--vault <path>] [--remote <name>]          stay running: sync within seconds of a change
                   [--install | --uninstall] [--dry-run]       ... or run it at login (launchd, systemd --user, Task Scheduler)
 
@@ -54,10 +59,11 @@ Set up a remote first: omem remote add <name> <url>, then omem remote login <nam
 `;
 
 export function parseArgs(argv = []) {
-  const opts = { command: "sync", remote: null, vaultPath: null, yes: false, direction: "both", onlyProjects: [], withGlobal: undefined, noIndex: false, allowMassDelete: false, json: false, help: false, auto: false, first: false, reseed: false, install: false, uninstall: false, dryRun: false };
+  const opts = { command: "sync", remote: null, vaultPath: null, yes: false, direction: "both", onlyProjects: [], withGlobal: undefined, noIndex: false, allowMassDelete: false, json: false, help: false, auto: false, first: false, reseed: false, install: false, uninstall: false, dryRun: false, ids: [] };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (i === 0 && (a === "status" || a === "rollback" || a === "watch")) opts.command = a;
+    if (i === 0 && (a === "status" || a === "rollback" || a === "watch" || a === "ignore" || a === "readonly" || a === "include" || a === "scope")) opts.command = a;
+    else if (["ignore", "readonly", "include"].includes(opts.command) && !a.startsWith("-")) opts.ids.push(a);
     else if (a === "--install") opts.install = true;
     else if (a === "--uninstall") opts.uninstall = true;
     else if (a === "--dry-run") opts.dryRun = true;
@@ -116,6 +122,9 @@ function printReport(s, out, { applied, result }) {
   line(out, "NOT pushed: credential-looking lines (values not shown)", s.blocked.map((b) => `${b.rel}: line ${b.lines.join(", ")} (${b.kinds.join(", ")})`));
   line(out, "waiting for a merge (delete the parked copy once merged; the next sync pushes the result)", s.waiting.map((w) => `${w.rel}${w.copy ? ` <- ${w.copy}` : ""}${w.reason ? ` (${w.reason})` : ""}`));
   line(out, "kept as they are here (differ from the server by design, e.g. edited templates or index notes)", s.keptLocal, 10);
+  line(out, "changed here but read-only on this machine (not pushed)", s.readonlyHeld, 10);
+  line(out, "projects that look like the same code under two ids (merge with: omem projects merge <old-id> <new-id>)", (s.duplicateProjects ?? []).map((d) => `${d.a} / ${d.b} (${d.reasons.join("; ")})`));
+  if (s.scope?.ignored?.length) out.write(`Ignored on this machine: ${s.scope.ignored.join(", ")}\n`);
   line(out, "merged conflicts now pushed", s.resolved);
   if (s.pull?.conflictsDir) out.write(`Conflict copies are in ${s.pull.conflictsDir}/ (README.md there explains them).\n`);
   for (const w of s.warnings) out.write(`Warning: ${w}\n`);
@@ -134,6 +143,7 @@ export async function main(argv = process.argv.slice(2), out = process.stdout, e
   if (opts.help) { out.write(USAGE); return 0; }
   if (opts.command === "rollback") return importMain(["rollback", ...argv.slice(1)], out, err, deps);
 
+  if (["ignore", "readonly", "include", "scope"].includes(opts.command)) return scopeCommand(opts, out, err, deps);
   const vaultPath = opts.vaultPath ? path.resolve(opts.vaultPath) : (deps.vaultPath ?? resolveVaultPath());
   if (!vaultPath) { err.write("Error: no Vault configured; pass --vault <path>\n"); return 1; }
   const where = deps.layaDir ? { layaDir: deps.layaDir } : {};
@@ -184,7 +194,7 @@ export async function main(argv = process.argv.slice(2), out = process.stdout, e
       s.waiting = last.waiting;
       s.blocked = last.blocked;
       writeSyncStatus(vaultPath, remote, {
-        auto: opts.auto, waiting: s.waiting, blocked: s.blocked, failed: result.failed, raced: result.conflicts, foreign: s.foreignWriters,
+        auto: opts.auto, waiting: s.waiting, blocked: s.blocked, failed: result.failed, raced: result.conflicts, foreign: s.foreignWriters, duplicates: (s.duplicateProjects ?? []).map((d) => [d.a, d.b]),
         pushed: result.pushed.length, pulled: result.pulled
       }, where);
       if (result.pulled > 0 && !opts.noIndex) {
@@ -212,6 +222,25 @@ export async function main(argv = process.argv.slice(2), out = process.stdout, e
     release?.();
     if (opts.auto) markAutoFinished(vaultPath, remote, where);
   }
+}
+
+/** `omem sync ignore | readonly | include | scope`: this machine's per-project choices for the remote. */
+function scopeCommand(opts, out, err, deps) {
+  const where = deps.layaDir ? { layaDir: deps.layaDir } : {};
+  let remote;
+  try { remote = pickRemote(opts.remote, where); } catch (error) { err.write(`Error: ${error.message}\n`); return 1; }
+  let lists = { ignore: remote.projects?.ignore ?? [], readonly: remote.projects?.readonly ?? [] };
+  if (opts.command !== "scope") {
+    if (!opts.ids.length) { err.write(`Error: name the project(s): omem sync ${opts.command} <project-id>... ("global" for 10-Global)\n`); return 1; }
+    try { lists = setRemoteProjects(remote.name, opts.ids, opts.command, where); } catch (error) { err.write(`Error: ${error.message}\n`); return 1; }
+  }
+  if (opts.json) { out.write(JSON.stringify({ remote: remote.name, ...lists }, null, 2) + "\n"); return 0; }
+  out.write(`${remote.name} on this machine:\n`);
+  out.write(`  ignored (neither pulled nor pushed): ${lists.ignore.length ? lists.ignore.join(", ") : "none"}\n`);
+  out.write(`  read-only (pulled, never pushed):    ${lists.readonly.length ? lists.readonly.join(", ") : "none"}\n`);
+  if (opts.command === "ignore") out.write("Their folders here can be deleted; the next sync neither brings them back nor deletes them on the hub.\n");
+  if (opts.command === "include") out.write("The next sync pulls and pushes them again (a deleted folder comes back from the hub).\n");
+  return 0;
 }
 
 /** `omem sync watch`: run in the foreground, or install / remove the login service that runs it. */

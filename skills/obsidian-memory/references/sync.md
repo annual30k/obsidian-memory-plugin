@@ -78,6 +78,30 @@ credential-looking lines, or a failed run. When notes wait for a merge:
    updated, real conflicts marked, Raw unchanged).
 3. Delete the parked copy. The next sync uploads the merged note.
 
+## Per machine: projects to ignore or keep read-only
+
+Each machine chooses for itself (kept in its remote config, never in the Vault
+or on the hub):
+
+- `omem sync ignore <project>...`: neither pulled nor pushed here. Its folder
+  can be deleted on this machine; the next sync does not bring it back and does
+  not delete it on the hub.
+- `omem sync readonly <project>...`: pulled, never pushed; edits and deletions
+  made here stay here.
+- `omem sync include <project>...` undoes either; `omem sync scope` lists them.
+- `global` stands for 10-Global. Project ids are those in 00-System/projects.yaml.
+
+Change these only when the user asks. A project that must never leave this
+machine at all is `transfer: local` (omem projects local <id>) instead.
+
+## The same code under two ids
+
+A project id is the folder name plus a hash of its path, so the same code first
+opened on two machines at different paths, without a shared Git remote, becomes
+two projects that sync separately. Each sync looks for such pairs (same name,
+same code folder, or same remote) and reports them; the next hint tells the user
+once. Merge only when the user asks: `omem projects merge <old-id> <new-id>`.
+
 ## Within seconds: `omem sync watch`
 
 `omem sync watch` stays running for one Vault: fns pushes every change another

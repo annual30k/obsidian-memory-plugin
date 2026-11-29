@@ -96,7 +96,10 @@ export async function main(argv = process.argv.slice(2), out = process.stdout, e
       const all = listRemotes(where).map(describeRemote);
       if (opts.json) { out.write(JSON.stringify(all, null, 2) + "\n"); return 0; }
       if (!all.length) { out.write("No sync remote yet (omem remote add <name> <url>).\n"); return 0; }
-      for (const r of all) out.write(`${r.name}\t${r.url}\tvault ${r.vault}\t${r.loggedIn ? `logged in (token in ${r.tokenStore})` : "not logged in"}\tauto ${r.auto ? "on" : "off"}\n`);
+      for (const r of all) {
+        out.write(`${r.name}\t${r.url}\tvault ${r.vault}\t${r.loggedIn ? `logged in (token in ${r.tokenStore})` : "not logged in"}\tauto ${r.auto ? "on" : "off"}\n`);
+        if (r.ignore.length || r.readonly.length) out.write(`  this machine: ignores ${r.ignore.join(", ") || "none"}; read-only ${r.readonly.join(", ") || "none"}\n`);
+      }
       return 0;
     }
     if (opts.command === "add") {
