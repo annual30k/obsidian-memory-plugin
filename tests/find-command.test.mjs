@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { findCommand, npmShimTarget } from "../lib/find-command.js";
-import { resolveCodexCommand, resolveHermesCommand, resolveExtractor, runHermesExtraction } from "../lib/memory-router/llm-extract.js";
+import { resolveCodexCommand, resolveHermesCommand, resolveExtractor, runHermesExtraction, withSchemaInstructions } from "../lib/memory-router/llm-extract.js";
 
 const tmp = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "om-findcmd-")));
 const put = (file, text, mode = 0o644) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text, { mode }); return file; };
@@ -51,5 +51,5 @@ test("Hermes installed by npm on Windows is found and its one-shot call runs thr
   const cmd = resolveHermesCommand({ PATH: dir, HOME: tmp() }, { platform: "win32" });
   assert.ok(cmd && cmd.command === process.execPath);
   const out = JSON.parse(await runHermesExtraction("a prompt with \"quotes\" & %PATH% in it", { hermesCommand: cmd }));
-  assert.deepEqual(out.args, ["-z", "a prompt with \"quotes\" & %PATH% in it", "--ignore-rules"], "the prompt reaches Hermes untouched, no cmd.exe in between");
+  assert.deepEqual(out.args, ["-z", withSchemaInstructions("a prompt with \"quotes\" & %PATH% in it"), "--ignore-rules"], "the prompt reaches Hermes untouched, no cmd.exe in between");
 });

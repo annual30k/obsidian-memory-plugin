@@ -123,11 +123,11 @@ export async function waitAndDigest({ digestOnce, queueDir, idleMs = DIGEST_IDLE
 
 function extractorKey(extractor, env) {
   let configStamp = "";
-  if (extractor.name === "codex") {
+  if ((extractor.chain ?? [extractor.name]).includes("codex")) {
     const file = path.join(env.CODEX_HOME || path.join(os.homedir(), ".codex"), "config.toml");
     try { configStamp = String(fs.statSync(file).mtimeMs); } catch {}
   }
-  return [extractor.name, extractor.configModel ?? extractor.model ?? "", env.OBSIDIAN_MEMORY_DIGEST_MODEL?.trim() ?? "", configStamp].join("|");
+  return [(extractor.chain ?? [extractor.name]).join(","), extractor.configModel ?? extractor.model ?? "", env.OBSIDIAN_MEMORY_DIGEST_MODEL?.trim() ?? "", configStamp].join("|");
 }
 
 /** The model extraction for runDigest, or null for the keyword selection (see the header). */

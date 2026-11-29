@@ -165,3 +165,38 @@ test("a model the Codex CLI refuses falls back to one it offers, and the working
   await assert.rejects(resolveExtractor({ env: { ...env, OBSIDIAN_MEMORY_DIGEST_MODEL: "app-only" }, codexHome, runCodex }).run("p"), /not supported/u);
   assert.deepEqual(calls, ["app-only"]);
 });
+
+test("with several hosts installed, a failing one hands the prompt to the next and the one that answers is remembered", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "om-chain-"));
+  const codexHome = path.join(dir, "codex-home");
+  fs.mkdirSync(codexHome);
+  fs.mkdirSync(path.join(dir, ".openclaw"));
+  fs.writeFileSync(path.join(dir, ".openclaw", "openclaw.json"), "{}");
+  fs.writeFileSync(path.join(codexHome, "auth.json"), "{}");
+  fs.writeFileSync(path.join(codexHome, "config.toml"), 'model = "m"\n');
+  const bin = (name) => { const p = path.join(dir, name); fs.writeFileSync(p, "#!/bin/sh\n", { mode: 0o755 }); return p; };
+  const env = { CODEX_BIN: bin("codex"), CLAUDE_BIN: bin("claude"), OPENCLAW_BIN: bin("openclaw"), HERMES_BIN: bin("hermes"), PATH: "", HOME: dir, OBSIDIAN_MEMORY_LAYA_DIR: path.join(dir, "laya") };
+  const calls = [];
+  const fails = new Set(["codex", "claude"]);
+  const fake = (name) => async () => { calls.push(name); if (fails.has(name)) throw new Error(`${name} down`); return `{"from":"${name}"}`; };
+  const opts = { env, codexHome, runCodex: fake("codex"), runClaude: fake("claude"), runOpenClaw: fake("openclaw"), runHermes: fake("hermes") };
+  const ex = resolveExtractor(opts);
+  assert.deepEqual(ex.chain, ["codex", "claude", "openclaw", "hermes"]);
+  assert.equal(ex.name, "codex");
+  assert.equal(await ex.run("p"), '{"from":"openclaw"}');
+  assert.deepEqual(calls, ["codex", "claude", "openclaw"]);
+  assert.equal(ex.name, "openclaw");
+  calls.length = 0;
+  const next = resolveExtractor(opts);
+  assert.equal(next.name, "openclaw", "a new process starts with the host that worked");
+  await next.run("p");
+  assert.deepEqual(calls, ["openclaw"]);
+  // When the remembered one breaks too, the others are still tried; all down is one error naming each.
+  fails.add("openclaw"); fails.add("hermes");
+  calls.length = 0;
+  await assert.rejects(next.run("p"), /every extractor failed: openclaw: openclaw down \|\| codex: .*hermes: hermes down/u);
+  assert.deepEqual(calls, ["openclaw", "codex", "claude", "hermes"]);
+  // A named preference uses that host alone.
+  assert.equal(resolveExtractor({ ...opts, preference: "claude" }).name, "claude");
+  assert.equal(resolveExtractor({ ...opts, preference: "claude" }).chain, undefined);
+});
