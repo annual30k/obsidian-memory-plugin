@@ -721,7 +721,8 @@ OpenClaw 在 `memoryJudge.autoCapture` 设置；Hermes 在插件设置 `auto_cap
 |---|---|---|
 | `OBSIDIAN_MEMORY_JUDGE_MODE`（Hermes 旧名 `OBSIDIAN_MEMORY_ROUTER_MODE` 同样有效） | `mode` | `off` / `auto` / `strict` / `manual` |
 | `OBSIDIAN_MEMORY_AUTO_CAPTURE` | `autoCapture` | `digest` / `revise` / `remind` / `off` |
-| `OBSIDIAN_MEMORY_DIGEST_EXTRACTOR`（仅后台整理） | — | `auto`（默认：Codex，再 Hermes）/ `codex` / `hermes` / `off`（用结论词选轮次） |
+| `OBSIDIAN_MEMORY_DIGEST_EXTRACTOR`（仅后台整理） | — | `auto`（默认：本机装了的宿主依次为 Codex → Claude Code → OpenClaw → Hermes，一个调用失败就换下一个，并记住能用的那个）/ `codex` / `claude` / `openclaw` / `hermes`（只用这一个）/ `off`（用结论词选轮次） |
+| `OBSIDIAN_MEMORY_DIGEST_MODEL`（仅后台整理） | — | 固定 Codex 提取用的模型。默认用 `~/.codex/config.toml` 的模型；命令行不支持它时（如 ChatGPT 登录下仅 App 可用的模型），自动改用 Codex 缓存列表里命令行能用的模型并记住。一次运行提取失败后暂停提取 30 分钟起、翻倍、最长 12 小时，改模型或改 Codex 配置立即恢复 |
 | `OBSIDIAN_MEMORY_PROACTIVE_CAPTURE` | `proactiveCapture` | `1` / `0`（也接受 on/off、true/false） |
 | `OBSIDIAN_MEMORY_VAULT_HINTS`、`OBSIDIAN_MEMORY_VAULT_SEMANTIC` | `vaultHints`、`vaultSemantic` | 同上 |
 | `OBSIDIAN_MEMORY_DECISION_LOG` | `decisionLog` | 同上 |
