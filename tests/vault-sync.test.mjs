@@ -552,3 +552,111 @@ test("a note the hub's list happened to miss is not deleted here: the hub is ask
   const real = await sync(b, server);
   assert.deepEqual(real.summary.pull.deletedThere, [NOTE]);
 });
+
+test("ignore: a project this machine does not want is neither pulled back after deletion nor deleted on the hub", async () => {
+  const server = mockServer();
+  const a = machine("sync-a-");
+  makeVault(a.vault);
+  const BETA = "20-Projects/beta-22222222/wiki/knowledge/b.md";
+  write(P(a, BETA), "beta on A\n");
+  await sync(a, server);
+  const b = machine("sync-b-");
+  await sync(b, server);
+  assert.ok(fs.existsSync(P(b, BETA)));
+
+  fs.rmSync(P(b, "20-Projects/beta-22222222"), { recursive: true });
+  const r1 = await sync(b, server, { ignore: ["beta-22222222"] });
+  assert.ok(!fs.existsSync(P(b, "20-Projects/beta-22222222")), "not brought back");
+  assert.ok(server.notes.has(BETA), "the hub keeps it");
+  assert.deepEqual(r1.summary.delete, []);
+  assert.deepEqual(r1.summary.pull.add, []);
+
+  write(P(a, BETA), "beta edited on A\n");
+  await sync(a, server);
+  await sync(b, server, { ignore: ["beta-22222222"] });
+  assert.ok(!fs.existsSync(P(b, BETA)), "later changes are not pulled either");
+
+  await sync(b, server);                       // included again
+  assert.equal(read(P(b, BETA)), "beta edited on A\n");
+});
+
+test("readonly: pulled here, never pushed from here (edits and deletions stay local)", async () => {
+  const server = mockServer();
+  const a = machine("sync-a-");
+  makeVault(a.vault);
+  const OTHER = "20-Projects/alpha-11111111/wiki/knowledge/other.md";
+  write(P(a, OTHER), "other v1\n");
+  await sync(a, server);
+  const b = machine("sync-b-");
+  await sync(b, server);
+  const ro = { readonly: ["alpha-11111111"] };
+
+  write(P(b, NOTE), "edited on the read-only machine\n");
+  fs.rmSync(P(b, OTHER));
+  write(P(b, "20-Projects/alpha-11111111/wiki/knowledge/new-on-b.md"), "new\n");
+  const r = await sync(b, server, ro);
+  assert.ok(r.summary.readonlyHeld.includes(NOTE));
+  assert.equal(server.notes.get(NOTE).content, "---\ntitle: Note\n---\n\nbody\n", "not pushed");
+  assert.ok(server.notes.has(OTHER), "not deleted on the hub");
+  assert.ok(!server.notes.has("20-Projects/alpha-11111111/wiki/knowledge/new-on-b.md"), "not created on the hub");
+
+  write(P(a, "20-Projects/alpha-11111111/wiki/knowledge/from-a.md"), "from A\n");
+  await sync(a, server);
+  await sync(b, server, ro);
+  assert.equal(read(P(b, "20-Projects/alpha-11111111/wiki/knowledge/from-a.md")), "from A\n", "still pulled");
+});
+
+test("global can be ignored too; omem sync ignore / readonly / include / scope keep the lists in this machine's remote config", async () => {
+  const server = mockServer();
+  const a = machine("sync-a-");
+  makeVault(a.vault);
+  await sync(a, server);
+  const b = machine("sync-b-");
+  const rg = await sync(b, server, { ignore: ["global"] });
+  assert.ok(!fs.existsSync(P(b, "10-Global/preferences.md")));
+  assert.ok(fs.existsSync(P(b, NOTE)));
+
+  addRemote("hub", "https://memory.example.test", { layaDir: b.layaDir });
+  const out = sink();
+  assert.equal(await syncMain(["ignore", "beta-22222222", "global"], out, sink(), { layaDir: b.layaDir }), 0);
+  assert.equal(await syncMain(["readonly", "alpha-11111111"], sink(), sink(), { layaDir: b.layaDir }), 0);
+  const scope = sink();
+  await syncMain(["scope", "--json"], scope, sink(), { layaDir: b.layaDir });
+  assert.deepEqual(JSON.parse(scope.text), { remote: "hub", ignore: ["beta-22222222", "global"], readonly: ["alpha-11111111"] });
+  await syncMain(["include", "global"], sink(), sink(), { layaDir: b.layaDir });
+  assert.deepEqual(readRemote("hub", { layaDir: b.layaDir }).projects, { ignore: ["beta-22222222"], readonly: ["alpha-11111111"] });
+  // A sync picks the lists up from the remote config by itself.
+  write(P(b, NOTE), "b edit\n");
+  const j = sink();
+  await syncMain(["--vault", b.vault, "--yes", "--json", "--no-index"], j, sink(), { layaDir: b.layaDir, backend: server.client() });
+  assert.ok(JSON.parse(j.text).readonlyHeld.includes(NOTE));
+  const err = sink();
+  assert.equal(await syncMain(["ignore", "../evil"], sink(), err, { layaDir: b.layaDir }), 1);
+});
+
+test("the same code under two ids (same name, different hash) is flagged in the sync output, the status and the next hint", async () => {
+  const server = mockServer();
+  const yaml = (id, root) => `projects:\n  - id: ${id}\n    roots:\n      - "${root}"\n    remotes:\n      - github.com/someone/pocket\n    scope: private\n`;
+  const a = machine("sync-a-");
+  write(P(a, "00-System/projects.yaml"), yaml("pocket-1111aaaa", "/Users/a/code/pocket"));
+  write(P(a, "10-Global/log.md"), "# Log\n");
+  write(P(a, "20-Projects/pocket-1111aaaa/AGENTS.md"), "# pocket\n");
+  await sync(a, server);
+  const b = machine("sync-b-");
+  write(P(b, "00-System/projects.yaml"), yaml("pocket-2222bbbb", "D:/work/pocket"));
+  write(P(b, "10-Global/log.md"), "# Log\n");
+  write(P(b, "20-Projects/pocket-2222bbbb/AGENTS.md"), "# pocket\n");
+  addRemote("hub", "https://memory.example.test", { layaDir: b.layaDir });
+  setRemoteToken("hub", "tok-12345678", { layaDir: b.layaDir });
+  const out = sink();
+  await syncMain(["--vault", b.vault, "--yes", "--no-index"], out, sink(), { layaDir: b.layaDir, backend: server.client() });
+  assert.match(out.text, /look like the same code under two ids/u);
+  assert.match(out.text, /pocket-1111aaaa \/ pocket-2222bbbb|pocket-2222bbbb \/ pocket-1111aaaa/u);
+  assert.match(out.text, /omem projects merge/u);
+  const { takeSyncNotice } = await import("../lib/vault-sync/auto.js");
+  const n = takeSyncNotice({ vaultPath: b.vault, layaDir: b.layaDir });
+  assert.equal(n.duplicates.length, 1);
+  const { syncNotice } = await import("../lib/prompt.js");
+  assert.match(syncNotice({ syncNotice: n }), /registered under two ids/u);
+  assert.equal(takeSyncNotice({ vaultPath: b.vault, layaDir: b.layaDir }), null, "told once");
+});
