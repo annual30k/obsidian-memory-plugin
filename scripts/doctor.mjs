@@ -59,6 +59,7 @@ export function digestStatus(dir, now = Date.now()) {
   let held = 0;
   try { held = fs.readdirSync(path.join(dir, "state", "held")).filter((n) => /^held-[0-9a-f]{8}\.json$/u.test(n)).length; } catch {}
   const backfill = readJson(path.join(dir, "state", "embed-backfill.json"));
+  const backoff = readJson(path.join(dir, "state", "extract-backoff.json"));
   const index = readJson(path.join(dir, "cache", INDEX_CACHE_FILE));
   return {
     queuedSessions: queue.length,
@@ -71,6 +72,7 @@ export function digestStatus(dir, now = Date.now()) {
     extractFailures7d: recent.filter((r) => r.extractError).length,
     lastExtractError: recent.filter((r) => r.extractError).at(-1)?.extractError ?? null,
     held,
+    extractPausedUntil: typeof backoff?.until === "number" && backoff.until > now ? new Date(backoff.until).toISOString() : null,
     backfillPausedUntil: typeof backfill?.pausedUntil === "number" && backfill.pausedUntil > now ? new Date(backfill.pausedUntil).toISOString() : null,
     indexTruncated: index?.truncated && typeof index.truncated === "object" ? index.truncated : null
   };
@@ -250,7 +252,7 @@ export function collect({ home = os.homedir(), env = process.env, packageVersion
   }
   if (digest.errors7d) issues.push(`Session digest: ${digest.errors7d} run(s) in the last 7 days could not finish (see ${path.join(layaDir, "digest-log.jsonl")})`);
   if (!digest.extractor && wanted !== "off" && hosts.some((h) => h.enabled || h.install.installed)) issues.push("Session digest: no Codex (logged in) or Hermes CLI found for model extraction, so automatic capture falls back to keyword selection (mostly status reports); install or log in to one, or set OBSIDIAN_MEMORY_DIGEST_EXTRACTOR=off to accept that");
-  if (digest.extractFailures7d) issues.push(`Session digest: model extraction failed ${digest.extractFailures7d} time(s) in the last 7 days (queues are kept and retried); last error: ${digest.lastExtractError}`);
+  if (digest.extractFailures7d) issues.push(`Session digest: model extraction failed ${digest.extractFailures7d} time(s) in the last 7 days (queues are kept and retried${digest.extractPausedUntil ? `; paused until ${digest.extractPausedUntil}, changing the model or Codex config resumes it` : ""}); last error: ${digest.lastExtractError}`);
   if (digest.held) issues.push(`Session digest: ${digest.held} finding(s) held because their session had no project; list them with 'omem digest --held', then file or discard each`);
   if (digest.oversizedQueues) issues.push(`Session digest: ${digest.oversizedQueues} session queue(s) reached 2 MB and stopped taking turns; run 'omem digest --now'`);
   if (digest.indexTruncated) issues.push(`Vault index: over 2000 notes, so some were left out of Vault hints (${Object.entries(digest.indexTruncated).map(([id, n]) => `${id} ${n}`).join(", ")}); newest notes of every project are kept`);
