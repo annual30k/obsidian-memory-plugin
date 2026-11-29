@@ -527,6 +527,7 @@ omem sync --yes
 - **后台自动同步**：登录后，各宿主每轮的 Hook 最多每 10 分钟在后台跑一次 `omem sync`，`omem ingest complete` 之后立即跑一次，不阻塞对话。有等待合并的笔记、被拦下的文件或同步失败时，下一轮提示里会告诉你一次。`omem remote auto hub off` 关闭这个远端的后台同步，`OBSIDIAN_MEMORY_SYNC=off` 全部关闭。
 - **秒级同步**：`omem sync watch` 常驻运行，另一台电脑写入后约 2 秒同步过来，本机改动约 10 秒后推上去；`omem sync watch --install` 设为开机自启（macOS launchd、Linux `systemd --user`、Windows 任务计划），`--uninstall` 移除，日志在 `~/.laya/logs/omem-sync-watch.log`。每个 Vault 只能运行一个。
 - **每台电脑可以选择不同步某些项目**（设置只存在本机，不进知识库）：`omem sync ignore <项目id>` 这台电脑既不拉也不推，本地文件夹可以直接删，下次同步不会拉回来，服务器上的那份也不会被删；`omem sync readonly <项目id>` 只拉不推，本机的修改和删除都留在本机；`omem sync include <项目id>` 恢复；`omem sync scope` 查看。`global` 表示 `10-Global`。
+- 同一份代码在两台电脑上被登记成两个项目 id（名字相同、hash 不同，且没有共同的 Git 远程地址）时，每次同步都会列出这些疑似重复的项目，并在下一轮提示里告诉你一次；用 `omem projects merge <旧id> <新id>` 合并。
 - 只有 omem 应该写中心库的 vault：fns 的 Obsidian 插件、FastNodeSync-CLI 等其他程序写入时会被检测出来并提醒（它们按行合并文本，会弄乱 `log.md`、`projects.yaml`）。
 - 服务器丢了数据或换了新 vault 时，同步不会删除本地文件，只会提示；在内容最全的电脑上运行 `omem sync --reseed --yes` 重新上传。
 - `omem sync status` 只报告不写；`omem sync rollback` 撤销某次同步写进本地的内容；`omem doctor` 显示同步状态。

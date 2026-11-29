@@ -94,6 +94,14 @@ or on the hub):
 Change these only when the user asks. A project that must never leave this
 machine at all is `transfer: local` (omem projects local <id>) instead.
 
+## The same code under two ids
+
+A project id is the folder name plus a hash of its path, so the same code first
+opened on two machines at different paths, without a shared Git remote, becomes
+two projects that sync separately. Each sync looks for such pairs (same name,
+same code folder, or same remote) and reports them; the next hint tells the user
+once. Merge only when the user asks: `omem projects merge <old-id> <new-id>`.
+
 ## Within seconds: `omem sync watch`
 
 `omem sync watch` stays running for one Vault: fns pushes every change another

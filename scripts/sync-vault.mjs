@@ -123,6 +123,7 @@ function printReport(s, out, { applied, result }) {
   line(out, "waiting for a merge (delete the parked copy once merged; the next sync pushes the result)", s.waiting.map((w) => `${w.rel}${w.copy ? ` <- ${w.copy}` : ""}${w.reason ? ` (${w.reason})` : ""}`));
   line(out, "kept as they are here (differ from the server by design, e.g. edited templates or index notes)", s.keptLocal, 10);
   line(out, "changed here but read-only on this machine (not pushed)", s.readonlyHeld, 10);
+  line(out, "projects that look like the same code under two ids (merge with: omem projects merge <old-id> <new-id>)", (s.duplicateProjects ?? []).map((d) => `${d.a} / ${d.b} (${d.reasons.join("; ")})`));
   if (s.scope?.ignored?.length) out.write(`Ignored on this machine: ${s.scope.ignored.join(", ")}\n`);
   line(out, "merged conflicts now pushed", s.resolved);
   if (s.pull?.conflictsDir) out.write(`Conflict copies are in ${s.pull.conflictsDir}/ (README.md there explains them).\n`);
@@ -193,7 +194,7 @@ export async function main(argv = process.argv.slice(2), out = process.stdout, e
       s.waiting = last.waiting;
       s.blocked = last.blocked;
       writeSyncStatus(vaultPath, remote, {
-        auto: opts.auto, waiting: s.waiting, blocked: s.blocked, failed: result.failed, raced: result.conflicts, foreign: s.foreignWriters,
+        auto: opts.auto, waiting: s.waiting, blocked: s.blocked, failed: result.failed, raced: result.conflicts, foreign: s.foreignWriters, duplicates: (s.duplicateProjects ?? []).map((d) => [d.a, d.b]),
         pushed: result.pushed.length, pulled: result.pulled
       }, where);
       if (result.pulled > 0 && !opts.noIndex) {

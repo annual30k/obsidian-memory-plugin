@@ -633,3 +633,30 @@ test("global can be ignored too; omem sync ignore / readonly / include / scope k
   const err = sink();
   assert.equal(await syncMain(["ignore", "../evil"], sink(), err, { layaDir: b.layaDir }), 1);
 });
+
+test("the same code under two ids (same name, different hash) is flagged in the sync output, the status and the next hint", async () => {
+  const server = mockServer();
+  const yaml = (id, root) => `projects:\n  - id: ${id}\n    roots:\n      - "${root}"\n    remotes:\n      - github.com/someone/pocket\n    scope: private\n`;
+  const a = machine("sync-a-");
+  write(P(a, "00-System/projects.yaml"), yaml("pocket-1111aaaa", "/Users/a/code/pocket"));
+  write(P(a, "10-Global/log.md"), "# Log\n");
+  write(P(a, "20-Projects/pocket-1111aaaa/AGENTS.md"), "# pocket\n");
+  await sync(a, server);
+  const b = machine("sync-b-");
+  write(P(b, "00-System/projects.yaml"), yaml("pocket-2222bbbb", "D:/work/pocket"));
+  write(P(b, "10-Global/log.md"), "# Log\n");
+  write(P(b, "20-Projects/pocket-2222bbbb/AGENTS.md"), "# pocket\n");
+  addRemote("hub", "https://memory.example.test", { layaDir: b.layaDir });
+  setRemoteToken("hub", "tok-12345678", { layaDir: b.layaDir });
+  const out = sink();
+  await syncMain(["--vault", b.vault, "--yes", "--no-index"], out, sink(), { layaDir: b.layaDir, backend: server.client() });
+  assert.match(out.text, /look like the same code under two ids/u);
+  assert.match(out.text, /pocket-1111aaaa \/ pocket-2222bbbb|pocket-2222bbbb \/ pocket-1111aaaa/u);
+  assert.match(out.text, /omem projects merge/u);
+  const { takeSyncNotice } = await import("../lib/vault-sync/auto.js");
+  const n = takeSyncNotice({ vaultPath: b.vault, layaDir: b.layaDir });
+  assert.equal(n.duplicates.length, 1);
+  const { syncNotice } = await import("../lib/prompt.js");
+  assert.match(syncNotice({ syncNotice: n }), /registered under two ids/u);
+  assert.equal(takeSyncNotice({ vaultPath: b.vault, layaDir: b.layaDir }), null, "told once");
+});
