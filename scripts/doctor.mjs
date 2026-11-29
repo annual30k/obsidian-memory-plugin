@@ -305,7 +305,10 @@ function render(report, stdout) {
   const sy = report.sync;
   if (sy) {
     if (!sy.remotes.length) w("Memory hub sync: not set up (omem remote add <name> <url>, then omem remote login <name>)");
-    for (const r of sy.remotes) w(`Memory hub sync: ${r.name} ${r.url} vault ${r.vault}; ${r.loggedIn ? "logged in" : "no token"}; background ${sy.disabled ? "off (OBSIDIAN_MEMORY_SYNC)" : r.auto ? "on" : "off"}`);
+    for (const r of sy.remotes) {
+      w(`Memory hub sync: ${r.name} ${r.url} vault ${r.vault}; ${r.loggedIn ? "logged in" : "no token"}; background ${sy.disabled ? "off (OBSIDIAN_MEMORY_SYNC)" : r.auto ? "on" : "off"}`);
+      if (r.ignore?.length || r.readonly?.length) w(`  this machine ignores ${r.ignore.join(", ") || "none"}; read-only ${r.readonly.join(", ") || "none"}`);
+    }
     if (sy.status) w(`  last sync ${sy.status.at}${sy.status.auto ? " (background)" : ""}: ${sy.status.pushed} up, ${sy.status.pulled} written here${sy.status.waiting ? `, ${sy.status.waiting} waiting for a merge` : ""}${sy.status.error ? `, failed: ${sy.status.error}` : ""}`);
   }
   if (d.backfillPausedUntil) w(`Vault embeddings: backfill paused until ${d.backfillPausedUntil} after a slow or failed retriever call`);
