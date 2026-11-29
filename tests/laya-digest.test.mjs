@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { enqueueCapture, readQueueFile, listQueue, sessionIdFor, QUEUE_REPLY_MIN_CHARS } from "../lib/memory-router/capture-queue.js";
-import { runDigest, selectSessionFindings, maybeScheduleDigest, acquireDigestLock, renderCandidate, candidateTemplate, waiterAlive, claimWaiter, releaseWaiter, takeStagedSinceNotice, digestStats, wikiUpdatedSince } from "../lib/memory-router/digest.js";
+import { runDigest, selectSessionFindings, maybeScheduleDigest, acquireDigestLock, renderCandidate, candidateTemplate, waiterAlive, claimWaiter, releaseWaiter, takeStagedSinceNotice, digestStats, wikiUpdatedSince, extractBackoff, EXTRACT_BACKOFF_START_MS } from "../lib/memory-router/digest.js";
 import { buildLayaActionNotice, buildGuidance } from "../lib/prompt.js";
 import { enrichDecision, enqueueTurnEnd } from "../lib/memory-router/turn-context.js";
 import { decideStop } from "../scripts/codex-stop-hook.mjs";
@@ -747,4 +747,34 @@ test("a wiki note counts as updated in the session by last_updated, not by a tou
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("after a failed extraction the run stops and extraction pauses, doubling; another setup or success resumes", async () => {
+  const v = setup();
+  const t0 = Date.now() + 5000;
+  for (const s of ["s-a", "s-b", "s-c"]) enqueueCapture("turn", { prompt: "q", reply: REPLY() }, turn(v, { sessionKey: s }), { queueDir: v.queueDir });
+  let calls = 0;
+  const failing = Object.assign(async () => { calls++; throw new Error("codex exec exited 1"); }, { key: "codex|m" });
+  const first = await runDigest({ queueDir: v.queueDir, stateDir: v.stateDir, idleMs: 0, now: t0, extract: failing });
+  assert.equal(calls, 1, "the other sessions are not tried after the first failure");
+  assert.equal(first.paused.failures, 1);
+  assert.equal(Date.parse(first.paused.until) - t0, EXTRACT_BACKOFF_START_MS);
+  const queued = listQueue(v.queueDir).length;
+  const during = await runDigest({ queueDir: v.queueDir, stateDir: v.stateDir, idleMs: 0, now: t0 + 60000, extract: failing });
+  assert.equal(calls, 1, "nothing runs while paused");
+  assert.equal(during.processed, 0);
+  assert.ok(during.paused);
+  assert.equal(listQueue(v.queueDir).length, queued);
+  const second = await runDigest({ queueDir: v.queueDir, stateDir: v.stateDir, idleMs: 0, now: t0 + EXTRACT_BACKOFF_START_MS + 1, extract: failing });
+  assert.equal(second.paused.failures, 2);
+  assert.equal(Date.parse(second.paused.until) - (t0 + EXTRACT_BACKOFF_START_MS + 1), 2 * EXTRACT_BACKOFF_START_MS);
+  assert.ok(extractBackoff({ stateDir: v.stateDir, key: "codex|m", now: t0 + EXTRACT_BACKOFF_START_MS + 2 }));
+  // A changed setup (another model or Codex config) runs at once, and a success clears the pause.
+  const working = Object.assign(async () => ({ items: [], calls: 1 }), { key: "codex|other" });
+  const third = await runDigest({ queueDir: v.queueDir, stateDir: v.stateDir, idleMs: 0, now: t0 + EXTRACT_BACKOFF_START_MS + 3, extract: working });
+  assert.equal(third.processed, 3);
+  assert.equal(third.paused, undefined);
+  assert.equal(listQueue(v.queueDir).length, 0);
+  assert.equal(extractBackoff({ stateDir: v.stateDir, key: "codex|other", now: t0 }), null);
+  assert.equal(fs.existsSync(path.join(v.stateDir, "extract-backoff.json")), false);
 });

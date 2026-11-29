@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { buildExtractionPrompt, buildMergePrompt, parseExtraction, extractSession, splitSession, maxItemsFor, codexUserModel, resolveExtractor, EXTRACTION_SCHEMA, MAX_EXTRACTED_ITEMS } from "../lib/memory-router/llm-extract.js";
+import { buildExtractionPrompt, buildMergePrompt, parseExtraction, extractSession, splitSession, maxItemsFor, codexUserModel, codexCliModels, resolveExtractor, EXTRACTION_SCHEMA, MAX_EXTRACTED_ITEMS } from "../lib/memory-router/llm-extract.js";
 import { codexUserText, parseCodexRollout, candidateEvidence } from "../scripts/replay-digest.mjs";
 
 const item = (over = {}) => ({ kind: "pitfall", scope: "project", title: "t", statement: "Gateway 读的是 .env 而不是 config.yaml", evidence: "实际从 .env 读取", turn: 2, ...over });
@@ -128,4 +128,40 @@ test("resolveExtractor prefers a logged-in Codex, then Hermes, and honours off",
   assert.deepEqual([codex.name, codex.model], ["codex", "m-1"]);
   assert.equal(resolveExtractor({ preference: "hermes", env, codexHome }).name, "hermes");
   assert.equal(resolveExtractor({ preference: "hermes", env: { PATH: "", HOME: dir }, codexHome }), null);
+});
+
+test("a model the Codex CLI refuses falls back to one it offers, and the working one is remembered", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "om-fallback-"));
+  const codexHome = path.join(dir, "codex-home");
+  fs.mkdirSync(codexHome);
+  const codexBin = path.join(dir, "codex");
+  fs.writeFileSync(codexBin, "#!/bin/sh\n", { mode: 0o755 });
+  fs.writeFileSync(path.join(codexHome, "auth.json"), "{}");
+  fs.writeFileSync(path.join(codexHome, "config.toml"), 'model = "app-only"\n');
+  fs.writeFileSync(path.join(codexHome, "models_cache.json"), JSON.stringify({ models: [{ slug: "app-only" }, { slug: "codex-auto-review" }, { slug: "cli-a" }, { slug: "cli-b" }] }));
+  assert.deepEqual(codexCliModels(codexHome), ["app-only", "cli-a", "cli-b"]);
+  const env = { CODEX_BIN: codexBin, PATH: "", HOME: dir, OBSIDIAN_MEMORY_LAYA_DIR: path.join(dir, "laya") };
+  const calls = [];
+  const runCodex = async (_prompt, { model }) => {
+    calls.push(model);
+    if (model === "app-only" || model === "cli-a") throw new Error(`codex exec exited 1: The '${model}' model is not supported when using Codex with a ChatGPT account.`);
+    return { items: [] };
+  };
+  const ex = resolveExtractor({ env, codexHome, runCodex });
+  assert.equal(ex.model, "app-only");
+  await ex.run("p");
+  assert.deepEqual(calls, ["app-only", "cli-a", "cli-b"]);
+  assert.equal(ex.model, "cli-b", "the working model is used from then on");
+  calls.length = 0;
+  await resolveExtractor({ env, codexHome, runCodex }).run("p");
+  assert.deepEqual(calls, ["cli-b"], "a new process starts with the remembered model");
+  // Another configured model forgets the remembered one; a network error is not retried with other models.
+  fs.writeFileSync(path.join(codexHome, "config.toml"), 'model = "cli-a"\n');
+  calls.length = 0;
+  await assert.rejects(resolveExtractor({ env, codexHome, runCodex: async (_p, { model }) => { calls.push(model); throw new Error("stream disconnected"); } }).run("p"), /disconnected/u);
+  assert.deepEqual(calls, ["cli-a"]);
+  // OBSIDIAN_MEMORY_DIGEST_MODEL pins the model: no fallback.
+  calls.length = 0;
+  await assert.rejects(resolveExtractor({ env: { ...env, OBSIDIAN_MEMORY_DIGEST_MODEL: "app-only" }, codexHome, runCodex }).run("p"), /not supported/u);
+  assert.deepEqual(calls, ["app-only"]);
 });

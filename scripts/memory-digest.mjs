@@ -23,7 +23,9 @@
  * Uses the local Laya service when it runs (related notes, near-duplicate checks; the scores and topic
  * grouping of the keyword selection); works without it.
  */
-import { realpathSync } from "node:fs";
+import fs, { realpathSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { memoryJudgeFromEnv } from "../lib/config.js";
@@ -119,13 +121,25 @@ export async function waitAndDigest({ digestOnce, queueDir, idleMs = DIGEST_IDLE
   return runs;
 }
 
+function extractorKey(extractor, env) {
+  let configStamp = "";
+  if (extractor.name === "codex") {
+    const file = path.join(env.CODEX_HOME || path.join(os.homedir(), ".codex"), "config.toml");
+    try { configStamp = String(fs.statSync(file).mtimeMs); } catch {}
+  }
+  return [extractor.name, extractor.configModel ?? extractor.model ?? "", env.OBSIDIAN_MEMORY_DIGEST_MODEL?.trim() ?? "", configStamp].join("|");
+}
+
 /** The model extraction for runDigest, or null for the keyword selection (see the header). */
 export function digestExtractor(env = process.env, resolve = resolveExtractor) {
   const wanted = env.OBSIDIAN_MEMORY_DIGEST_EXTRACTOR?.trim().toLowerCase() || "auto";
   const extractor = resolve({ preference: EXTRACTORS.includes(wanted) ? wanted : "auto", env });
   if (!extractor) return null;
-  const label = extractor.model ? `${extractor.name}/${extractor.model}` : extractor.name;
-  return async (session) => ({ ...(await extractSession(session, extractor.run)), extractor: label });
+  const label = () => (extractor.model ? `${extractor.name}/${extractor.model}` : extractor.name);
+  const extract = async (session) => ({ ...(await extractSession(session, extractor.run)), extractor: label() });
+  // A pause after failures is tied to this setup: another extractor, model or Codex config resumes at once.
+  extract.key = extractorKey(extractor, env);
+  return extract;
 }
 
 async function digestWithLock(args) {
@@ -169,7 +183,8 @@ function printSummary(summary, args, out) {
   const reasons = {};
   for (const s of summary.skipped) if (s.reason !== "held_no_project") reasons[s.reason] = (reasons[s.reason] ?? 0) + 1;
   if (Object.keys(reasons).length) out.write(`  skipped: ${Object.entries(reasons).map(([k, v]) => `${k} ${v}`).join(", ")}\n`);
-  if (summary.processed === 0) out.write("  Nothing idle to digest (use --now to digest open sessions too).\n");
+  if (summary.paused) out.write(`  Model extraction failed${summary.paused.error ? ` (${summary.paused.error})` : ""}; paused until ${summary.paused.until}, queues kept (--now tries anyway).\n`);
+  else if (summary.processed === 0) out.write("  Nothing idle to digest (use --now to digest open sessions too).\n");
 }
 
 async function heldCommands(args, out) {
