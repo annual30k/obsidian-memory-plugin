@@ -431,6 +431,10 @@ Vault 本身是 Markdown 文件，难点在 `00-System/projects.yaml` 里记的�
 在另一台电脑上打开同一个仓库时，路径对不上也能按远程地址认出是同一个项目，Agent 只把新路径
 追加进去（`omem projects bind`），不会新建项目。
 
+Git worktree（`git worktree add`，以及 Orca、Codex 等工具建在仓库外的工作区）按它的主检出目录
+认项目，有没有远程地址都一样；worktree 自己的路径是临时的，从不写进 `projects.yaml`，对它
+`bind` 时记的是主检出目录。
+
 在原来的电脑上（也可以直接对 Agent 说“导出知识库”）：
 
 ```sh

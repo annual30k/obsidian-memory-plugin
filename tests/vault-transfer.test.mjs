@@ -8,7 +8,7 @@ import path from "node:path";
 import zlib from "node:zlib";
 import { pathToFileURL } from "node:url";
 import {
-  addToProjectList, appendProjectEntry, filterProjectsYaml, gitRemotes, normalizeRemote, parseProjectsYaml, resolveProject
+  addToProjectList, appendProjectEntry, filterProjectsYaml, gitRemotes, linkedWorktree, normalizeRemote, parseProjectsYaml, resolveProject
 } from "../lib/vault-transfer/projects.js";
 import { backfillRemotes, bindProject } from "../lib/vault-transfer/project-ops.js";
 import { createTarGz, decryptBundle, encryptBundle, isEncrypted, readTarGz, sha256 as sha256Hex, unsafeEntryReason } from "../lib/vault-transfer/archive.js";
@@ -93,6 +93,100 @@ test("a checkout at a new path resolves to its project by remote; roots still wi
   // The router's resolver uses the same rule.
   const vault = makeVault(path.join(base, "vault"), { projects: [{ id: "app-11111111", roots: ["/Users/other-machine/code/app"], remotes: ["github.com/me/app"] }] });
   assert.equal(resolveProjectIdFromCwd(vault, path.join(here, "pkg")), "app-11111111");
+  fs.rmSync(base, { recursive: true, force: true });
+});
+
+/** A linked worktree of the repository whose common git dir is `commonDir`, checked out at `dir`. */
+function fakeWorktree(commonDir, dir, name = path.basename(dir)) {
+  const wtGit = path.join(commonDir, "worktrees", name);
+  write(path.join(wtGit, "commondir"), "../..\n");
+  write(path.join(dir, ".git"), `gitdir: ${wtGit}\n`);
+  return dir;
+}
+
+test("a linked worktree outside every root resolves to its main checkout's project, with or without a remote", () => {
+  const base = tmp("om-wt-");
+  // A repository with no remote at all, plus a package inside it registered as its own project.
+  const main = path.join(base, "code", "app");
+  write(path.join(main, ".git", "config"), "[core]\n\tbare = false\n");
+  fs.mkdirSync(path.join(main, "pkg"), { recursive: true });
+  const projects = parseProjectsYaml([
+    "projects:",
+    "  - id: app-1", "    roots:", `      - ${main}`, "    scope: private",
+    "  - id: pkg-2", "    roots:", `      - ${path.join(main, "pkg")}`, "    scope: private"
+  ].join("\n"));
+  const wt = fakeWorktree(path.join(main, ".git"), path.join(base, "orca", "workspaces", "app", "fix-login"));
+  fs.mkdirSync(path.join(wt, "pkg", "src"), { recursive: true });
+  fs.mkdirSync(path.join(wt, "docs"), { recursive: true });
+
+  assert.deepEqual(linkedWorktree(wt), { gitRoot: wt, mainRoot: main });
+  assert.equal(linkedWorktree(main), null, "the main checkout is not a linked worktree");
+  assert.deepEqual(resolveProject(projects, wt), { id: "app-1", via: "worktree", root: main, gitRoot: wt, mainRoot: main });
+  assert.equal(resolveProject(projects, path.join(wt, "docs")).id, "app-1");
+  assert.equal(resolveProject(projects, path.join(wt, "pkg", "src")).id, "pkg-2", "the same subdirectory in the main checkout decides");
+
+  // With a remote, the main checkout still wins over the remote and nothing has to be bound.
+  write(path.join(main, ".git", "config"), `[core]\n\tbare = false\n[remote "origin"]\n\turl = https://github.com/me/app\n`);
+  const withRemote = parseProjectsYaml(`projects:\n  - id: app-1\n    roots:\n      - ${main}\n    remotes:\n      - github.com/me/app\n`);
+  assert.equal(resolveProject(withRemote, wt).via, "worktree");
+
+  // The router resolves the same way.
+  const vault = makeVault(path.join(base, "vault"), { projects: [{ id: "app-1", roots: [main] }] });
+  assert.equal(resolveProjectIdFromCwd(vault, path.join(wt, "docs")), "app-1");
+  fs.rmSync(base, { recursive: true, force: true });
+});
+
+test("a bare repository's worktree resolves only by remote, and a submodule is not a worktree", () => {
+  const base = tmp("om-bare-");
+  const bare = path.join(base, "app.git");
+  write(path.join(bare, "config"), `[core]\n\tbare = true\n[remote "origin"]\n\turl = git@github.com:me/app.git\n`);
+  const wt = fakeWorktree(bare, path.join(base, "main"));
+  assert.deepEqual(linkedWorktree(wt), { gitRoot: wt, mainRoot: null });
+  const byRemote = parseProjectsYaml("projects:\n  - id: app-1\n    roots:\n      - /elsewhere/app\n    remotes:\n      - github.com/me/app\n");
+  assert.deepEqual(resolveProject(byRemote, wt), { id: "app-1", via: "remote", gitRoot: wt, remote: "github.com/me/app", worktree: true, mainRoot: null });
+  assert.equal(resolveProject(parseProjectsYaml("projects:\n  - id: other\n    roots:\n      - /elsewhere/x\n"), wt), null);
+
+  // A submodule's .git file points into the parent's .git/modules with no commondir.
+  const parent = fakeRepo(path.join(base, "parent"), "https://github.com/me/parent");
+  const modGit = path.join(parent, ".git", "modules", "lib");
+  write(path.join(modGit, "config"), `[remote "origin"]\n\turl = https://github.com/me/lib\n`);
+  const sub = path.join(parent, "lib");
+  write(path.join(sub, ".git"), `gitdir: ${modGit}\n`);
+  assert.equal(linkedWorktree(sub), null);
+  assert.deepEqual(gitRemotes(sub).remotes, ["github.com/me/lib"]);
+  fs.rmSync(base, { recursive: true, force: true });
+});
+
+test("bind on a linked worktree records its main checkout, never the worktree path", () => {
+  const base = tmp("om-bindwt-");
+  const main = fakeRepo(path.join(base, "machine-b", "app"), "https://github.com/me/app.git");
+  const wt = fakeWorktree(path.join(main, ".git"), path.join(base, "orca", "app", "task-1"));
+  const vault = makeVault(path.join(base, "vault"), { projects: [{ id: "app-1", roots: ["/machine-a/app"], remotes: ["github.com/me/app"] }] });
+  const file = path.join(vault, "00-System", "projects.yaml");
+
+  // Found by remote (another machine's root): the skill binds, and the main checkout is what gets recorded.
+  const found = resolveProject(parseProjectsYaml(read(file)), wt);
+  assert.equal(found.via, "remote");
+  assert.equal(found.worktree, true);
+  const r = bindProject(vault, "app-1", wt, { apply: true });
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.addRoots, [main]);
+  assert.equal(r.worktreeRoot, wt);
+  assert.ok(read(file).includes(main));
+  assert.ok(!read(file).includes(wt), "the worktree path is never recorded");
+  // From now on the worktree resolves through its main checkout, and binding again changes nothing.
+  assert.equal(resolveProject(parseProjectsYaml(read(file)), wt).via, "worktree");
+  assert.equal(bindProject(vault, "app-1", wt, { apply: true }).changed, false);
+
+  // A bare repository's worktree has no main checkout: nothing is recorded.
+  const bare = path.join(base, "lib.git");
+  write(path.join(bare, "config"), `[core]\n\tbare = true\n[remote "origin"]\n\turl = https://github.com/me/app\n`);
+  const bareWt = fakeWorktree(bare, path.join(base, "lib-main"));
+  const before = read(file);
+  const rb = bindProject(vault, "app-1", bareWt, { apply: true });
+  assert.equal(rb.ok, true);
+  assert.equal(rb.changed, false);
+  assert.equal(read(file), before);
   fs.rmSync(base, { recursive: true, force: true });
 });
 

@@ -101,16 +101,24 @@ path; direct file access is never permission to inspect unrelated Vault content.
    workspace (or configured `projectRoot`) to a physical path. Use its Git root
    when available, otherwise the actual project directory. Match by the longest
    configured directory root, with path-segment boundaries rather than a bare
-   string prefix. With no root match, a project whose `remotes` include the
-   checkout's Git origin is the same repository at another path (another
-   machine sharing this Vault). If ID and root disagree, stop and clarify.
+   string prefix. With no root match, a linked Git worktree (its `.git` is a
+   file whose git dir has a `commondir`; made by `git worktree add`, Orca,
+   Codex and similar tools) belongs to its main checkout's project: match the
+   same place in the main checkout (`<commondir>/..`) against the roots. Still
+   no match, a project whose `remotes` include the checkout's Git origin is the
+   same repository at another path (another machine sharing this Vault). If ID
+   and root disagree, stop and clarify.
 3. The OpenClaw Gateway cwd or Agent workspace is not automatically a code
    project. If the target cannot be established, ask for it instead of scanning
    other projects. Do not read unrelated private scopes to find a likely match.
 4. A checkout matched only by its remote is bound, not onboarded: run
    `omem projects bind <id> <git root> --yes`, which appends this root (and
    remote) to that project, and give a one-line receipt. Never create a second
-   ID for a repository whose remote is already registered.
+   ID for a repository whose remote is already registered. A linked worktree
+   is temporary: never record its own path and never onboard it as a new
+   project. `bind` on one records its main checkout instead (or nothing for a
+   bare repository's worktree); if neither the main checkout nor the remote
+   identifies a project, hold the findings and ask, as for an unresolved scope.
 5. On first use of a confirmed, unbound code project, onboard only that project:
    a filesystem-safe root name plus the first eight SHA-256 characters of its
    physical absolute path is the `project_id`. Append its private mapping
