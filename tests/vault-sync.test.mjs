@@ -250,6 +250,34 @@ test("deletions travel through the server's recycle bin; attachments round-trip 
   assert.ok(rb.result.snapshot, "a pull that changes the Vault leaves a rollback snapshot");
 });
 
+test("a pruned discarded candidate is deleted on the hub and the other machine; other missing candidates still come back", async () => {
+  const server = mockServer();
+  const a = machine("sync-a-");
+  makeVault(a.vault);
+  const inbox = "20-Projects/alpha-11111111/inbox";
+  const cand = (id, status) => `---\nid: "${id}"\ntype: memory-candidate\nstatus: ${status}\n---\n\n# ${id}\n`;
+  write(P(a, `${inbox}/cand-d1.md`), cand("cand-d1", "discarded"));
+  write(P(a, `${inbox}/cand-p1.md`), cand("cand-p1", "pending-ingest"));
+  await sync(a, server);
+  const b = machine("sync-b-");
+  await sync(b, server);
+  assert.ok(fs.existsSync(P(b, `${inbox}/cand-d1.md`)));
+
+  // omem inbox prune on A removes the discarded one; a pending one that merely vanished is not a deletion.
+  fs.rmSync(P(a, `${inbox}/cand-d1.md`));
+  fs.rmSync(P(a, `${inbox}/cand-p1.md`));
+  const ra = await sync(a, server);
+  assert.ok(fs.existsSync(P(a, `${inbox}/cand-p1.md`)), "a missing pending candidate is pulled back");
+  assert.ok(!fs.existsSync(P(a, `${inbox}/cand-d1.md`)), "the pruned discarded candidate stays gone");
+  assert.deepEqual(ra.result.deleted, [`${inbox}/cand-d1.md`]);
+  assert.ok(server.recycle.includes(`${inbox}/cand-d1.md`));
+
+  const rb = await sync(b, server);
+  assert.deepEqual(rb.summary.pull.deletedThere, [`${inbox}/cand-d1.md`]);
+  assert.ok(!fs.existsSync(P(b, `${inbox}/cand-d1.md`)));
+  assert.ok(fs.existsSync(P(b, `${inbox}/cand-p1.md`)));
+});
+
 test("projects.yaml: roots of both machines are united, the local-only project stays home, no ping-pong", async () => {
   const server = mockServer();
   const a = machine("sync-a-");

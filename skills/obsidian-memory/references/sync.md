@@ -47,6 +47,8 @@ handled exactly as in an import. Then, on the hub:
 | deleted | unchanged | moved to the hub's recycle bin |
 | empty folder | missing | created |
 
+A candidate missing here is normally pulled back (it may only have moved to `inbox/archive/`). The exception is a `status: discarded` candidate removed by `omem inbox prune`: that deletion is synced like any other (hub recycle bin, then the other machines).
+
 Note writes go over fns's WebSocket in `manualMerge` mode with the last seen
 version as `baseHash`, so a machine that wrote in between makes the hub refuse
 (code 530) instead of losing its version; the next sync merges it.
