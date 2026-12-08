@@ -113,6 +113,8 @@ export function main(argv = process.argv.slice(2), out = process.stdout, err = p
     if (!id) { err.write(USAGE); return 1; }
     const r = bindProject(vaultPath, id, path.resolve(cwd, dir), { apply: opts.yes });
     if (!r.ok) { err.write(`Error: ${r.error}\n`); return 1; }
+    if (r.worktree && r.worktreeRoot) out.write(`${r.worktreeRoot} is a linked worktree; binding its main checkout instead.\n`);
+    if (r.worktree && !r.worktreeRoot) { out.write(`${r.root} is a worktree of a bare repository; it resolves by remote and is not recorded.\n`); return 0; }
     if (!r.changed) { out.write(`${r.root} is already bound to ${id}; nothing to add.\n`); return 0; }
     for (const root of r.addRoots) out.write(`${opts.yes ? "Added" : "Would add"} root   ${root}\n`);
     for (const remote of r.addRemotes) out.write(`${opts.yes ? "Added" : "Would add"} remote ${remote}\n`);

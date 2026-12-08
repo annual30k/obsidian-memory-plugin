@@ -159,7 +159,9 @@ can be moved to its original path instead.
 - `omem projects` lists each project, its roots (marking those on this machine)
   and remotes.
 - `omem projects bind <id> [<dir>] --yes` adds this machine's checkout to an
-  existing project (see "Resolve and onboard a project").
+  existing project (see "Resolve and onboard a project"). Given a linked
+  worktree, it binds the worktree's main checkout, never the worktree path; a
+  bare repository's worktree is left unrecorded.
 - `omem projects backfill-remotes --yes` records the remotes of every project
   checked out here; offer it once after an upgrade, with the user's consent.
 - `omem projects local <id> --yes` keeps a project on this machine for good
