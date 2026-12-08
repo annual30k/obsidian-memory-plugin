@@ -87,7 +87,7 @@ git clone https://github.com/annual30k/obsidian-memory-plugin.git
 cd obsidian-memory-plugin
 ```
 
-然后按下方 OpenClaw、Codex 或 Hermes 的接入说明配置宿主。若只需下载源码，
+然后按下方 OpenClaw、Codex、Claude Code、Hermes 或 Antigravity 的接入说明配置宿主。若只需下载源码，
 克隆完成即可；`package.json` 的 `private: true` 仅阻止误发布到 npm。
 
 ## 本地安装
@@ -394,7 +394,7 @@ npm run check:antigravity
 - “把 inbox 里的候选全部入库” / “做一次知识库巡检”：识别为维护操作，按技能里的入库或巡检规则执行；巡检只读，只报告问题，不改文件。
 - “这条约定已经作废了，新的做法是……”：入库时把旧页面标为 `deprecated: true` 并用 `superseded_by` 指向新页面。旧记录保留作历史，日常回忆不再把它当现行依据。
 - “之前那个审批人不在岗的处理办法是什么”这类换了说法的提问：Agent 先用 `rg` 搜原词，搜不到再用 `omem search`，只读命中的那一节。
-- 入库或丢弃后的候选移到 `inbox/archive/YYYY-MM/`；会话整理查重时会连归档一起查，不会把同一条结论再整理一遍。
+- 入库或丢弃后的候选移到 `inbox/archive/YYYY-MM/`；会话整理查重时会连归档一起查，不会把同一条结论再整理一遍。被丢弃（`status: discarded`）的候选可用 `omem inbox prune` 彻底清掉。
 
 ### 记忆相关命令
 
@@ -403,6 +403,7 @@ npm run check:antigravity
 | `omem search "<提问>" --cwd <项目目录>` | 在当前项目和 Global 的笔记里检索，返回 `文件:起止行号`、`##` 节标题和摘要；默认跳过已废除笔记 | 不需要：没有服务时只做词法检索，有服务时加上语义检索 |
 | `omem index` | 一次补齐所有笔记的向量，适合迁移或大批导入之后运行（几十篇笔记只要几秒） | 需要 |
 | `omem check --vault <路径>` | 只读巡检：模板、断链、废除链接、规模预警、代码漂移、缺核心字段、明文凭据 | 不需要 |
+| `omem inbox prune` | 清理 `status: discarded` 的 Inbox 候选及其 `inbox/assets/` 目录；默认只预览，加 `--yes` 才删除，可用 `--project <id>`、`--global` 缩小范围，`--include-archive` 连归档一起扫；被清理的自动整理候选会记下来源指纹，后台整理不会再提取同一条 | 不需要 |
 | `omem export` | 把 Vault 和你的 Laya 标注、判断头打成一个文件，带到另一台电脑（见下节） | 不需要 |
 | `omem import <文件>` | 把导出包合并进本机 Vault；默认只预演，加 `--yes` 才写入 | 不需要 |
 | `omem remote` / `omem sync` | 连接自建的中心库（fast-note-sync-service），和它双向同步；登录后各宿主在后台自动同步（见下节） | 不需要 |
@@ -625,7 +626,7 @@ npm run laya:uninstall
 
 ### 插件自适应配置 (默认即 mode: auto，零配置开箱即用)
 
-本插件默认开箱即用（`mode: "auto"`）。在 OpenClaw、Antigravity、Codex 或 Hermes 中，**无需进行任何手动配置**，系统会自动自适应发现本地运行的 Laya 服务（未运行或未安装时 0ms 安全跳过，完全不影响常规运行）。若需要自定义阈值或强制关闭（`mode: "off"`），可在配置中指定：
+本插件默认开箱即用（`mode: "auto"`）。在 OpenClaw、Antigravity、Codex、Claude Code 或 Hermes 中，**无需进行任何手动配置**，系统会自动自适应发现本地运行的 Laya 服务（未运行或未安装时 0ms 安全跳过，完全不影响常规运行）。若需要自定义阈值或强制关闭（`mode: "off"`），可在配置中指定：
 
 ```json
 {
@@ -659,7 +660,7 @@ npm run laya:uninstall
   '{"text": "我们之前在项目中对于数据库连接池是怎么约定的？"}' | npx obsidian-memory-laya-judge --stdin --mode auto
   ```
 
-- Codex、Antigravity 的 Hook 超时与 Hermes 的路由子进程超时均为 **10 秒**，大于 Node 启动 + `healthTimeout` + `coldStartTimeout` 之和，避免模型空闲卸载后的首次冷启动被宿主提前终止（测试会校验这一约束）。
+- Codex、Claude Code、Antigravity 的 Hook 超时与 Hermes 的路由子进程超时均为 **10 秒**，大于 Node 启动 + `healthTimeout` + `coldStartTimeout` 之和，避免模型空闲卸载后的首次冷启动被宿主提前终止（测试会校验这一约束）。
 
 ### 按判断结果决定是否加载记忆（门控）
 
@@ -672,7 +673,7 @@ npm run laya:uninstall
 | `skip` | 问候、含密钥的提示，或记忆需求分 < `skipThreshold`（0.35） | 本轮不需要记忆：不加载 Skill、不检索 Vault，除非用户明确问起 |
 | `default` | 分数在两者之间、Laya 不可用、strict 阻断等 | 不加提示，按常驻工作流自行判断（保守） |
 
-`skip` 省下的是本轮读取 SKILL.md（约 4.5k tokens）和 Vault 检索；OpenClaw 同时把每轮约 230 tokens 的指引换成约 80 tokens 的短句。Codex / Antigravity / Hermes 的常驻规则已改为"……除非本轮的 Obsidian Memory 提示说明不需要记忆"，已安装用户需重新运行 `npm run setup:codex` / `npm run setup:antigravity` 更新 AGENTS.md / GEMINI.md 中的受管区块；Laya 未运行时不会出现 skip 提示，行为与以前一致。
+`skip` 省下的是本轮读取 SKILL.md（约 4.5k tokens）和 Vault 检索；OpenClaw 同时把每轮约 230 tokens 的指引换成约 80 tokens 的短句。Codex / Claude Code / Antigravity / Hermes 的常驻规则已改为"……除非本轮的 Obsidian Memory 提示说明不需要记忆"，已安装用户需重新运行 `npm run setup:codex` / `npm run setup:claude` / `npm run setup:antigravity` 更新 AGENTS.md / CLAUDE.md / GEMINI.md 中的受管区块；Laya 未运行时不会出现 skip 提示，行为与以前一致。
 
 ### 按 Vault 内容补判断（vaultHints / vaultSemantic）
 
@@ -684,7 +685,7 @@ Laya 只看提示文本，不知道 Vault 里已经有哪些笔记。插件会�
 - 检索器不可用（0.14 之前的 PyTorch 后端、旧版服务、`laya start --embed-model off`、`vaultSemantic: false`）时退回**词重叠匹配**（中文按二字词、英文按单词，约 0.1 ms）：强匹配只在判断拿不准（`default`）时改为 `recall`，任何匹配阻止 `skip`。词重叠只是弱证据：在 520 条真实提示上，单凭匹配就强制 `recall` 时只有约十分之一是对的。
 - "X 和 Y 有什么区别""默认是多少""写一篇……""你现在的版本是什么"这类不指向自己工作的通用提问不做 Vault 匹配，也不会因为 Laya 分数偏高而调取记忆。
 - 只共享一个词或一个短词组（如"软链接""Node.js"）不算匹配；当前目录能通过 `projects.yaml` 的 roots 对应到项目时，只看该项目和全局笔记，除非提示里点名了别的项目。
-- Codex / Antigravity 从 `OBSIDIAN_MEMORY_VAULT` 或 setup 写入 AGENTS.md / GEMINI.md 的受管区块读取 Vault 路径；OpenClaw / Hermes 用插件配置的 `vaultPath`。设 `vaultHints: false` 关闭。
+- Codex / Claude Code / Antigravity 从 `OBSIDIAN_MEMORY_VAULT` 或 setup 写入 AGENTS.md / CLAUDE.md / GEMINI.md 的受管区块读取 Vault 路径；OpenClaw / Hermes 用插件配置的 `vaultPath`。设 `vaultHints: false` 关闭。
 - 用自己的 Vault 校准阈值：`npm run laya:calibrate-vault -- --vault ~/Obsidian/Workspace --data my-vault-prompts.jsonl --verbose`。
 
 同一会话里，上一轮刚调取过记忆、这一轮 Laya 拿不准时沿用 `recall`；上一轮调取过、这一轮是"继续""那这个呢"之类的短追问时不跳过。
@@ -697,7 +698,7 @@ Laya 只看提示文本，不知道 Vault 里已经有哪些笔记。插件会�
 
 分两条路（详见 [ARCHITECTURE.md](ARCHITECTURE.md#写入由谁决定)）：
 
-- **显式要求**（"记住……""记一下这个坑"）：回合内同步完成，agent 按 Skill 写 inbox 候选。OpenClaw / Codex 在回合结束时检查 inbox 里有没有这一轮新写或更新的候选，没有就要求模型补一轮（每次请求最多一次）。回合结束时仍没写入的（agent 没照做，或 Antigravity / Hermes 这类没有回合结束控制的宿主），由后台整理把你的原话写成候选，不会丢。
+- **显式要求**（"记住……""记一下这个坑"）：回合内同步完成，agent 按 Skill 写 inbox 候选。OpenClaw / Codex / Claude Code 在回合结束时检查 inbox 里有没有这一轮新写或更新的候选，没有就要求模型补一轮（每次请求最多一次）。回合结束时仍没写入的（agent 没照做，或 Antigravity / Hermes 这类没有回合结束控制的宿主），由后台整理把你的原话写成候选，不会丢。
 - **自动暂存**（`autoCapture: "digest"`，默认）：回合结束时钩子只把本轮提问和最终回复（≥ 200 字，脱敏后）追加到本地队列，不调用模型、不让你等。会话空闲 20 分钟后，后台的会话整理把整个会话交给本机的一个大模型 CLI（优先已登录的 Codex，用你在 Codex 里配置的模型；没有就用 Hermes。macOS 用 Codex 应用自带的 CLI，Windows / Linux 用 PATH 里的 `codex` / `hermes`（npm 安装的 `.cmd` 也可以），`CODEX_BIN` / `HERMES_BIN` 可指定路径），由它挑出以后的会话还用得上、代码里又看不出来的内容：决策和原因、你定下的做法、你本人的偏好、环境事实，只在会反复踩到时才记技术坑；进度汇报、普通 bug 修复、你的提问本身都不记。每个会话最多 3～5 条（按会话长度），每条是一句能独立看懂的陈述加会话里的原话证据，标 `origin: auto-digest`。调用在后台进行（每个会话约 10～30 秒），关闭钩子和插件、不留会话记录；失败时保留队列下次重试。本机两个 CLI 都没有时，退回按结论词和 Laya 分选轮次的旧办法（原话证据，质量明显较差，`npm run doctor` 会提示）。你不再聊天也会整理（后台等待进程），下一轮 agent 会用一句话告诉你暂存了几条；`npm run doctor` 能看到队列积压和上次整理时间。OpenClaw 的定时任务、心跳和模型报错的回合不入队。Vault 未初始化、项目 `rules.md` 里写了 `no-auto-capture`、含凭据时都不写；项目内容不会进 Global。**会话没有对应项目时不猜范围**：结论先放在 Vault 之外的暂存区，下一轮 agent 会问你归到哪个项目、Global 还是丢弃（关于你本人的偏好，如"我对花生过敏"，直接进 Global）；30 天未处理自动过期。五个宿主都覆盖：Codex 和 Claude Code `Stop`、OpenClaw `agent_end`、Hermes `post_llm_call`、Antigravity 在下一轮开始时补记上一轮、会话空闲后从会话记录补记最后一轮。
 
 ```sh
@@ -710,12 +711,12 @@ omem digest --dry-run    # 只报告会写什么
 
 | 模式 | 回合内等待 | 额外大模型调用 | 适合 |
 |---|---|---|---|
-| `digest`（默认） | 钩子毫秒级 | 会话空闲后在后台每个会话一次（Codex / Hermes CLI） | 多进 inbox、自己整理 |
+| `digest`（默认） | 钩子毫秒级 | 会话空闲后在后台每个会话一次（Codex / Claude Code / OpenClaw / Hermes CLI，见 `OBSIDIAN_MEMORY_DIGEST_EXTRACTOR`） | 多进 inbox、自己整理 |
 | `revise` | 触发时 4～66 秒，平均每回合约 15～20 秒 | 约 45% 的回合一次 | 希望候选当场由模型整理好 |
 | `remind` | 无 | 无 | 只提醒，下一轮由 agent 决定 |
 | `off` | 无 | 无 | 只保留显式要求 |
 
-OpenClaw 在 `memoryJudge.autoCapture` 设置；Hermes 在插件设置 `auto_capture`；Codex / Antigravity（以及后台整理）读同一组环境变量：
+OpenClaw 在 `memoryJudge.autoCapture` 设置；Hermes 在插件设置 `auto_capture`；Codex / Claude Code / Antigravity（以及后台整理）读同一组环境变量：
 
 | 环境变量 | 对应 `memoryJudge` 选项 | 取值 |
 |---|---|---|
@@ -831,12 +832,13 @@ node scripts/bench-laya.mjs --backend mock --mock-load-delay 1.5   # 无模型�
 | 宿主 (Host) | 原生 Hook 事件 | 声明与加载位置 | `auto` 模式行为 | `strict` 模式阻断能力与降级机制 |
 |---|---|---|---|---|
 | **Codex** | `UserPromptSubmit` | `hooks/hooks.json` (由 `.codex-plugin/plugin.json` 的 `hooks` 字段显式指向) | Fast-Path + Laya 注入 `additionalContext`；Laya 异常时 fail-open 放行 | **真正硬阻断 (True Fail-Closed)**：返回 `{"decision": "block", "reason": "..."}`，宿主底层直接阻断 Prompt 提交给模型 |
+| **Claude Code** | `UserPromptSubmit` | `hooks/hooks.json`（与 Codex 共用同一份，由 `.claude-plugin/plugin.json` 加载） | 同 Codex：Fast-Path + Laya 注入 `additionalContext`；Laya 异常时 fail-open 放行 | **真正硬阻断 (True Fail-Closed)**：与 Codex 共用 `scripts/codex-hook.mjs`，返回 `{"decision": "block", "reason": "..."}` 阻断 Prompt 提交 |
 | **OpenClaw** | `before_prompt_build` + `before_agent_run` | `index.js` 原生插件注册 | Fast-Path + Laya 注入 `prependContext`；Laya 异常时 fail-open 放行 | **原生嵌入/CLI runner 真阻断**：在 OpenClaw `>=2026.9.2` 下通过 `before_agent_run` 返回 `{ outcome: "block", reason, message }` 阻断运行。真实顺序为 `before_prompt_build` 先计算/注入并写入单次判定缓存，`before_agent_run` 随后消费并清理；若前置缓存缺失则 gatekeeper 独立评估以保持 fail-closed。严格硬阻断仅在 OpenClaw 原生嵌入/CLI runner 生效，其它 runner（如 Codex/Copilot runner）仅能保证上下文注入或降级，不可虚假宣称全环境 hard block。不兼容宿主在 strict 模式下拒绝加载。 |
 | **Antigravity** | `PreInvocation` | `hooks.json` (或由安装器写入 `.gemini/hooks.json`) | Fast-Path + Laya 注入 `ephemeralMessage`；Laya 异常时 fail-open 放行 | **不支持阻断 (Strict Unsupported)**：宿主 `PreInvocation` 仅具备上下文注入能力，无模型调用中止契约；显式标记 `strict_unsupported` 并安全退化为 `auto` (fail-open)，严禁伪称阻断 |
 | **Hermes** | `pre_llm_call` | `__init__.py` 注册原生钩子 | Fast-Path + Laya 注入 `{"context": "..."}` 到用户消息；Laya 异常时 fail-open 放行 | **不支持阻断 (Strict Unsupported)**：宿主钩子调用循环捕获并吞没异常，无模型调用中止契约；显式标记 `strict_unsupported` 并安全退化为 `auto` (fail-open)，严禁伪称阻断 |
 
 3. **结构化审计 Trace 输出到 stderr**：
-   在 Codex 和 Antigravity 命令行 Hook 中，为保证标准输出（stdout）严格遵守宿主 JSON 协议，结构化审计日志（`trace`）通过 `stderr` 独立输出，并在输出前完成严格脱敏（严禁包含任何 Prompt 内容或 Token 凭证）：
+   在 Codex、Claude Code 和 Antigravity 命令行 Hook 中，为保证标准输出（stdout）严格遵守宿主 JSON 协议，结构化审计日志（`trace`）通过 `stderr` 独立输出，并在输出前完成严格脱敏（严禁包含任何 Prompt 内容或 Token 凭证）：
    ```json
    {
      "route": "laya | fast_path | fallback",
@@ -852,6 +854,7 @@ node scripts/bench-laya.mjs --backend mock --mock-load-delay 1.5   # 无模型�
 
 4. **安装器防重复执行与 Hook 发现机制**：
    - **Codex**：插件自带的 `hooks/hooks.json`（由 `.codex-plugin/plugin.json` 的 `hooks` 字段指向，含 `UserPromptSubmit` 与 `Stop`）是唯一来源。安装后需要批准一次：在 Codex 应用里打开 插件 > Obsidian Memory，在"Hooks"一栏点 **Trust all**（或在 Codex 终端界面运行 `/hooks`）；插件不会代替你写信任记录，`npm run setup:codex` 结束时和 `npm run doctor` 都会提示这一步。注意根目录 `plugin.json` 不能声明 Agent Plugins 的 `$schema`：当前 Codex 会优先按 Agent Plugins 清单读取它并忽略钩子（2026-09-28 在 Codex 0.158 上验证）。`setup-codex.mjs --hooks` 可把两个钩子另写进 `~/.codex/hooks.json`，只用于不加载插件钩子的 Codex，与插件钩子同时存在会执行两次。
+   - **Claude Code**：与 Codex 共用 `hooks/hooks.json`（含 `UserPromptSubmit` 与 `Stop`），由 `.claude-plugin/plugin.json` 加载，启用插件后直接生效，无需像 Codex 那样再点 Trust all；`npm run setup:claude` 只写 `~/.claude/CLAUDE.md` 的受管区块，不另写 hook。
    - **Antigravity**：插件内置的 `hooks.json` 是首要来源，`scripts/setup-antigravity.mjs` 默认不向全局配置重复注册，只有显式 `--hooks` 才写。
 
 
