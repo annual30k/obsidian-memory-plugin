@@ -69,15 +69,18 @@ function coreFieldWarning(scopeLabel, gaps) {
 }
 
 function scanInboxStats(inboxDir, label) {
-  const out = { pending: 0, ingested: 0, archived: 0, nonPendingActive: 0, warnings: [] };
+  const out = { pending: 0, ingested: 0, discarded: 0, archived: 0, ingestedActive: 0, warnings: [] };
   if (!existsSync(inboxDir)) return out;
   for (const entry of readdirSync(inboxDir, { withFileTypes: true })) {
     if (!entry.isFile() || !entry.name.endsWith(".md")) continue;
     const txt = readFileSync(join(inboxDir, entry.name), "utf8");
     if (/status:\s*"?pending-ingest"?/i.test(txt)) out.pending += 1;
-    else {
-      out.nonPendingActive += 1;
-      if (/status:\s*"?ingested"?/i.test(txt)) out.ingested += 1;
+    else if (/status:\s*"?discarded"?/i.test(txt)) out.discarded += 1;
+    else if (/status:\s*"?ingested"?/i.test(txt)) {
+      out.ingested += 1;
+      out.ingestedActive += 1;
+    } else {
+      out.ingestedActive += 1;
     }
   }
   const archiveDir = join(inboxDir, "archive");
@@ -93,6 +96,7 @@ function scanInboxStats(inboxDir, label) {
           out.archived += 1;
           const txt = readFileSync(full, "utf8");
           if (/status:\s*"?ingested"?/i.test(txt)) out.ingested += 1;
+          else if (/status:\s*"?discarded"?/i.test(txt)) out.discarded += 1;
           else if (/status:\s*"?pending-ingest"?/i.test(txt)) {
             out.warnings.push(`Archived candidate in ${label}/archive/${rel} still has status: pending-ingest.`);
           }
@@ -101,9 +105,14 @@ function scanInboxStats(inboxDir, label) {
     };
     walkArchive(archiveDir, "", 0);
   }
-  if (out.nonPendingActive >= INBOX_ARCHIVE_WARN_THRESHOLD) {
+  if (out.ingestedActive >= INBOX_ARCHIVE_WARN_THRESHOLD) {
     out.warnings.push(
-      `Inbox [${label}] has ${out.nonPendingActive} processed candidates; consider moving ingested/discarded files to inbox/archive/YYYY-MM/.`
+      `Inbox [${label}] has ${out.ingestedActive} processed candidates; consider moving ingested files to inbox/archive/YYYY-MM/.`
+    );
+  }
+  if (out.discarded > 0) {
+    out.warnings.push(
+      `Inbox [${label}] has ${out.discarded} discarded candidate(s); run 'omem inbox prune' to preview and '--yes' to clean them up.`
     );
   }
   return out;
@@ -173,6 +182,7 @@ export function checkVault(vaultPath) {
       log: false,
       inboxPending: 0,
       inboxIngested: 0,
+      inboxDiscarded: 0,
       inboxArchived: 0,
       rawCount: 0
     },
@@ -252,6 +262,7 @@ export function checkVault(vaultPath) {
     const globalInboxStats = scanInboxStats(join(globalDir, "inbox"), "10-Global/inbox");
     result.global.inboxPending = globalInboxStats.pending;
     result.global.inboxIngested = globalInboxStats.ingested;
+    result.global.inboxDiscarded = globalInboxStats.discarded;
     result.global.inboxArchived = globalInboxStats.archived;
     result.system.warnings.push(...globalInboxStats.warnings);
     result.global.missingCoreFields = [
@@ -287,6 +298,7 @@ export function checkVault(vaultPath) {
         schemaState: "unknown",
         inboxPending: 0,
         inboxIngested: 0,
+        inboxDiscarded: 0,
         inboxArchived: 0,
         rawCount: 0,
         wikiDecisions: 0,
@@ -313,6 +325,7 @@ export function checkVault(vaultPath) {
       const pInboxStats = scanInboxStats(join(pDir, "inbox"), `${pName}/inbox`);
       stats.inboxPending = pInboxStats.pending;
       stats.inboxIngested = pInboxStats.ingested;
+      stats.inboxDiscarded = pInboxStats.discarded;
       stats.inboxArchived = pInboxStats.archived;
       stats.warnings.push(...pInboxStats.warnings);
       stats.missingCoreFields.push(...coreFieldGaps(join(pDir, "inbox"), "candidate", "inbox"), ...coreFieldGaps(join(pDir, "raw"), "raw", "raw"));
@@ -508,7 +521,7 @@ export function formatReport(result) {
   lines.push("\n--- 2. 全局作用域 (10-Global) ---");
   if (result.global.exists) {
     lines.push(`  Core files: preferences=${result.global.preferences ? "✓" : "✗"}, index=${result.global.index ? "✓" : "✗"}, log=${result.global.log ? "✓" : "✗"}`);
-    lines.push(`  Inbox: ${result.global.inboxPending} pending, ${result.global.inboxIngested} ingested${result.global.inboxArchived ? ` (${result.global.inboxArchived} archived)` : ""}`);
+    lines.push(`  Inbox: ${result.global.inboxPending} pending, ${result.global.inboxIngested} ingested${result.global.inboxDiscarded ? `, ${result.global.inboxDiscarded} discarded` : ""}${result.global.inboxArchived ? ` (${result.global.inboxArchived} archived)` : ""}`);
     lines.push(`  Raw: ${result.global.rawCount} records`);
   } else {
     lines.push("  10-Global not initialized.");
@@ -523,7 +536,7 @@ export function formatReport(result) {
       const p = result.projects[pName];
       lines.push(`\n  📁 Project: ${pName}`);
       lines.push(`     Schema: ${p.schemaState} | AGENTS=${p.agentsMd ? "✓" : "✗"} rules=${p.rulesMd ? "✓" : "✗"} index=${p.indexMd ? `✓ (${p.indexLines} lines)` : "✗"} log=${p.logMd ? "✓" : "✗"}`);
-      lines.push(`     Inbox: ${p.inboxPending} pending, ${p.inboxIngested} ingested${p.inboxArchived ? ` (${p.inboxArchived} archived)` : ""} | Raw: ${p.rawCount}`);
+      lines.push(`     Inbox: ${p.inboxPending} pending, ${p.inboxIngested} ingested${p.inboxDiscarded ? `, ${p.inboxDiscarded} discarded` : ""}${p.inboxArchived ? ` (${p.inboxArchived} archived)` : ""} | Raw: ${p.rawCount}`);
       lines.push(`     Wiki: ${p.wikiTotal} total (${p.wikiDecisions} decisions, ${p.wikiPitfalls} pitfalls, ${p.wikiKnowledge} knowledge${p.wikiDeprecated ? `, ${p.wikiDeprecated} deprecated` : ""})`);
       if (p.warnings?.length > 0) {
         for (const w of p.warnings) lines.push(`     [WARN] ${w}`);
