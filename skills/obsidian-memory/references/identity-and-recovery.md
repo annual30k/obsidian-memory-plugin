@@ -15,7 +15,7 @@ Within the already selected scope (`10-Global` or `20-Projects/<project_id>`):
 | Artifact | Identity/path |
 | --- | --- |
 | Inbox | `inbox/<candidate_id>.md` |
-| Archived candidate (optional) | `inbox/archive/YYYY-MM/<candidate_id>.md` (after `ingested` or `discarded`) |
+| Archived candidate (optional) | `inbox/archive/YYYY-MM/<candidate_id>.md` (for `ingested` candidates; `discarded` candidates can be pruned with `omem inbox prune`) |
 | Raw | `raw/raw-<candidate_id>.md`; `id: raw-<candidate_id>`; `candidate_id: <candidate_id>` |
 | Candidate's final Raw reference | `raw_record: "[[<scope>/raw/raw-<candidate_id>]]"` |
 | Pending attachment | `inbox/assets/<candidate_id>/<original-name>` |
@@ -53,7 +53,7 @@ was interrupted, inspect the candidate path and read it back before retrying.
    (`ingested_on`), so the same candidate frozen on two machines is the same
    file. A hand-frozen Raw (fallback) keeps the old rule: `created` is the
    freeze time; `captured_at` is the candidate's creation time. Keep conclusions out of Raw. Retain the Inbox candidate (in `inbox/` or
-   optionally archived to `inbox/archive/YYYY-MM/` once processed) and its assets.
+   optionally archived to `inbox/archive/YYYY-MM/` once `ingested`; candidates marked `status: discarded` have no Raw record and can be removed with `omem inbox prune`) and its assets.
    When retrying or checking duplicates, inspect both `inbox/` and `inbox/archive/`.
 4. If Raw exists, verify its candidate identity, scope, original evidence/source
    and all retained attachments against the candidate snapshot. Reuse it only

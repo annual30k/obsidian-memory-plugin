@@ -17,6 +17,7 @@ export const OMEM_COMMANDS = Object.freeze({
   sync: "sync-vault.mjs",
   templates: "templates-vault.mjs",
   ingest: "ingest-vault.mjs",
+  inbox: "inbox-vault.mjs",
   reconcile: "reconcile-vault.mjs",
   search: "search-vault.mjs",
   index: "index-vault.mjs",
@@ -35,6 +36,7 @@ Sync:    omem remote             sync remotes (a self-hosted fast-note-sync-serv
          omem sync               dry-run a two-way sync with the remote (--yes to do it; status; rollback)
 Vault:   omem templates          are the Vault's templates this plugin's? install | update [--replace-custom]
 Ingest:  omem ingest freeze <id>  freeze a candidate into Raw (same bytes on every machine); complete <id> after Wiki/log
+         omem inbox prune         dry-run pruning of status: discarded Inbox candidates (--yes to delete; --include-archive)
          omem reconcile          pages ingested on both machines, parked by an import; fold <copy> --into <page>
 Recall:  omem search "<query>"   search Vault sections (file, ## section and line range)
          omem index              embed every Vault note now (needs the Laya service: laya start)

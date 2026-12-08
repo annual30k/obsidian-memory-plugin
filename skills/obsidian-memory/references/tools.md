@@ -44,6 +44,22 @@ obsolete), notes missing core frontmatter fields, and plaintext credentials.
 Then review what it cannot see: contradictions, outdated claims, orphan pages,
 missing concepts.
 
+## Inbox pruning: `omem inbox prune` (`inbox-vault.mjs`)
+
+`omem inbox prune [--vault <path>] [--project <id>] [--global] [--include-archive] [--yes] [--json]`
+
+- Removes Inbox candidates whose frontmatter has `status: discarded` along
+  with their matching `inbox/assets/<candidate_id>/` directories.
+- Dry-run by default: lists candidates, asset folders, and skipped items (such
+  as candidates that already have a `raw/raw-<id>.md` record) without deleting
+  any files. Pass `--yes` to execute deletion.
+- Before deleting, any `source_hash` on a pruned `auto-digest` candidate is
+  recorded in `discarded-hashes.json` so background session digest will not
+  re-extract the same finding.
+- By default scans `10-Global/inbox/` and `20-Projects/*/inbox/` top-level
+  files; pass `--global` or `--project <id>` to narrow scope, and
+  `--include-archive` to also scan `inbox/archive/YYYY-MM/`.
+
 ## Vector backfill: `omem index` (`index-vault.mjs`)
 
 `omem index [--max-minutes 30]`

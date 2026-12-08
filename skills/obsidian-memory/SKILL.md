@@ -308,6 +308,10 @@ so, and when another writer is active, defer and report the conflict.
   missing concepts and partial work.
   A request to check is read-only; apply repairs only when requested within a
   clear scope. Never automatically delete or reorganize the Vault.
+- When the user explicitly asks to clean up or remove `status: discarded` Inbox
+  candidates, run `omem inbox prune` first as a dry run to show the exact
+  candidates and `inbox/assets/<id>/` folders to be removed, and run
+  `omem inbox prune --yes` only after the user confirms.
 - After an ingest that added or rewrote many notes, suggest `omem index`
   ([references/tools.md](references/tools.md)).
 - Index is categorized navigation; log is append-only chronology. Use headings
