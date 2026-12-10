@@ -10,6 +10,7 @@ import { checkServerUrl, createFnsClient, fnsHash32 } from "../lib/vault-sync/fn
 import { addRemote, describeRemote, peerOf, readRemote, remotesDir, setRemoteToken } from "../lib/vault-sync/remotes.js";
 import { main as syncMain } from "../scripts/sync-vault.mjs";
 import { main as remoteMain } from "../scripts/remote-vault.mjs";
+import { pruneInbox } from "../lib/vault-inbox.js";
 
 const tmp = (prefix) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
 const write = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
@@ -276,6 +277,34 @@ test("a pruned discarded candidate is deleted on the hub and the other machine; 
   assert.deepEqual(rb.summary.pull.deletedThere, [`${inbox}/cand-d1.md`]);
   assert.ok(!fs.existsSync(P(b, `${inbox}/cand-d1.md`)));
   assert.ok(fs.existsSync(P(b, `${inbox}/cand-p1.md`)));
+});
+
+// 2026-12-11: discarded and pruned before any sync uploaded the discarded status; the hub still had the
+// pending copy and the next pull brought it back as pending.
+test("a candidate discarded and pruned before the hub saw the discarded status stays deleted", async () => {
+  const server = mockServer();
+  const a = machine("sync-a-");
+  makeVault(a.vault);
+  const inbox = "20-Projects/alpha-11111111/inbox";
+  const cand = (id, status) => `---\nid: "${id}"\ntype: memory-candidate\nstatus: ${status}\n---\n\n# ${id}\n`;
+  write(P(a, `${inbox}/cand-z1.md`), cand("cand-z1", "pending-ingest"));
+  write(P(a, `${inbox}/cand-p2.md`), cand("cand-p2", "pending-ingest"));
+  await sync(a, server);
+  const b = machine("sync-b-");
+  await sync(b, server);
+
+  write(P(a, `${inbox}/cand-z1.md`), cand("cand-z1", "discarded"));
+  const pruned = pruneInbox(a.vault, { apply: true, stateDir: path.join(a.layaDir, "state") });
+  assert.deepEqual(pruned.deleted.map((d) => d.id), ["cand-z1"]);
+  fs.rmSync(P(a, `${inbox}/cand-p2.md`));
+  const ra = await sync(a, server);
+  assert.ok(!fs.existsSync(P(a, `${inbox}/cand-z1.md`)), "the pruned candidate is not pulled back as pending");
+  assert.ok(fs.existsSync(P(a, `${inbox}/cand-p2.md`)), "a pending candidate that merely vanished still comes back");
+  assert.deepEqual(ra.result.deleted, [`${inbox}/cand-z1.md`]);
+
+  const rb = await sync(b, server);
+  assert.deepEqual(rb.summary.pull.deletedThere, [`${inbox}/cand-z1.md`]);
+  assert.ok(!fs.existsSync(P(b, `${inbox}/cand-z1.md`)));
 });
 
 test("projects.yaml: roots of both machines are united, the local-only project stays home, no ping-pong", async () => {
