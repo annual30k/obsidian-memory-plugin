@@ -187,6 +187,38 @@ test("checkVault handles hierarchical sub-indexes, deprecated superseded_by vali
   }
 });
 
+test("checkVault counts a candidate's status from its frontmatter, never from its body text", () => {
+  const root = mkdtempSync(join(tmpdir(), "vault-inbox-status-"));
+  try {
+    const vault = join(root, "vault");
+    mkdirSync(join(vault, "00-System", "templates"), { recursive: true });
+    for (const t of EXPECTED_TEMPLATES) writeFileSync(join(vault, "00-System", "templates", t), bundledTemplate(t));
+    writeFileSync(join(vault, "AGENTS.md"), "# Vault\n");
+    writeFileSync(join(vault, "Home.md"), "# Home\n");
+    writeFileSync(join(vault, "00-System", "projects.yaml"), "projects:\n  - id: p\n    roots: []\n    scope: private\n");
+    const inbox = join(vault, "20-Projects", "p", "inbox");
+    mkdirSync(join(inbox, "archive", "2026-12"), { recursive: true });
+    const cand = (status, body) => `---\nid: "cand-x"\nstatus: ${status}\n---\n# Candidate\n\n${body}\n`;
+    // Ingested candidates whose evidence quotes another candidate's status.
+    writeFileSync(join(inbox, "cand-a.md"), cand("ingested", "另一条候选的状态是 `discarded`（status: discarded）。"));
+    writeFileSync(join(inbox, "archive", "2026-12", "cand-b.md"), cand('"ingested"', "status: discarded"));
+    // A pending candidate that mentions ingestion in its body is still pending.
+    writeFileSync(join(inbox, "cand-c.md"), cand("pending-ingest", "status: ingested"));
+    let p = checkVault(vault).projects.p;
+    assert.equal(p.inboxDiscarded, 0);
+    assert.equal(p.inboxIngested, 2);
+    assert.equal(p.inboxPending, 1);
+    assert.ok(!p.warnings.some((w) => /discarded candidate/u.test(w)), JSON.stringify(p.warnings));
+
+    writeFileSync(join(inbox, "cand-d.md"), cand("Discarded", "pending-ingest earlier"));
+    p = checkVault(vault).projects.p;
+    assert.equal(p.inboxDiscarded, 1);
+    assert.ok(p.warnings.some((w) => /1 discarded candidate/u.test(w)), JSON.stringify(p.warnings));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("checkVault resolves superseded_by by path, not by a file name another note shares", () => {
   const root = mkdtempSync(join(tmpdir(), "vault-superseded-path-"));
   try {
