@@ -61,6 +61,8 @@ export function digestStatus(dir, now = Date.now()) {
   const backfill = readJson(path.join(dir, "state", "embed-backfill.json"));
   const backoff = readJson(path.join(dir, "state", "extract-backoff.json"));
   const index = readJson(path.join(dir, "cache", INDEX_CACHE_FILE));
+  // Requests that kept host-injected text after stripping (capture-queue.js noteHostResidue): a host's format changed.
+  const residue = (readJson(path.join(dir, "state", "host-residue.json"))?.events ?? []).filter((e) => now - Date.parse(e?.at) < 7 * DAY_MS);
   return {
     queuedSessions: queue.length,
     oldestQueuedMs: queue.length ? now - Math.min(...queue) : null,
@@ -74,7 +76,9 @@ export function digestStatus(dir, now = Date.now()) {
     held,
     extractPausedUntil: typeof backoff?.until === "number" && backoff.until > now ? new Date(backoff.until).toISOString() : null,
     backfillPausedUntil: typeof backfill?.pausedUntil === "number" && backfill.pausedUntil > now ? new Date(backfill.pausedUntil).toISOString() : null,
-    indexTruncated: index?.truncated && typeof index.truncated === "object" ? index.truncated : null
+    indexTruncated: index?.truncated && typeof index.truncated === "object" ? index.truncated : null,
+    hostResidue7d: residue.length,
+    hostResidueMarkers: [...new Set(residue.map((e) => String(e.marker ?? "")).filter(Boolean))].slice(0, 5)
   };
 }
 
@@ -253,8 +257,9 @@ export function collect({ home = os.homedir(), env = process.env, packageVersion
   if (digest.errors7d) issues.push(`Session digest: ${digest.errors7d} run(s) in the last 7 days could not finish (see ${path.join(layaDir, "digest-log.jsonl")})`);
   if (!digest.extractor && wanted !== "off" && hosts.some((h) => h.enabled || h.install.installed)) issues.push("Session digest: no Codex (logged in) or Hermes CLI found for model extraction, so automatic capture falls back to keyword selection (mostly status reports); install or log in to one, or set OBSIDIAN_MEMORY_DIGEST_EXTRACTOR=off to accept that");
   if (digest.extractFailures7d) issues.push(`Session digest: model extraction failed ${digest.extractFailures7d} time(s) in the last 7 days (queues are kept and retried${digest.extractPausedUntil ? `; paused until ${digest.extractPausedUntil}, changing the model or Codex config resumes it` : ""}); last error: ${digest.lastExtractError}`);
-  if (digest.held) issues.push(`Session digest: ${digest.held} finding(s) held because their session had no project; list them with 'omem digest --held', then file or discard each`);
+  if (digest.held) issues.push(`Session digest: ${digest.held} finding(s) held for your decision (no project, or about another project than their session's); list them with 'omem digest --held', then file or discard each`);
   if (digest.oversizedQueues) issues.push(`Session digest: ${digest.oversizedQueues} session queue(s) reached 2 MB and stopped taking turns; run 'omem digest --now'`);
+  if (digest.hostResidue7d) issues.push(`Capture: ${digest.hostResidue7d} request(s) in the last 7 days still held text a host injected (${digest.hostResidueMarkers.map((m) => JSON.stringify(m)).join(", ")}) after the plugin removed what it recognizes, so it went to the digest as the user's words; the host (Orca) probably changed its format. Update the plugin, or report the marker`);
   if (digest.indexTruncated) issues.push(`Vault index: over 2000 notes, so some were left out of Vault hints (${Object.entries(digest.indexTruncated).map(([id, n]) => `${id} ${n}`).join(", ")}); newest notes of every project are kept`);
   if (laya.cli && !fs.existsSync(path.resolve(path.join(home, ".local", "bin"), laya.cli))) issues.push(`laya CLI points to a missing file: ${laya.cli}`);
   // The `omem` memory-tools command, linked by every host's setup (a .cmd shim on Windows).

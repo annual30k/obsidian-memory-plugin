@@ -41,7 +41,7 @@ Ingest:  omem ingest freeze <id>  freeze a candidate into Raw (same bytes on eve
 Recall:  omem search "<query>"   search Vault sections (file, ## section and line range)
          omem index              embed every Vault note now (needs the Laya service: laya start)
 Capture: omem digest             stage Inbox candidates from finished sessions now (--now, --dry-run)
-         omem digest --held      findings held because their session had no project
+         omem digest --held      findings held for your decision (no project, or another project's)
          omem digest --stats     what became of the digest's candidates
 Check:   omem doctor             where each host is installed and which Vault it uses
          omem check [--vault]    read-only Vault health check (templates, links, scale, credentials)
