@@ -44,7 +44,12 @@ function readJson(run, bin, args, { optional = false } = {}) {
   throw new TypeError(`OpenClaw could not read ${args.slice(0, 2).join(" ")}`);
 }
 
-export function buildEntry(previous, agentId, vaultPath) {
+// The hook grant that lets the plugin add to the prompt: OpenClaw 2026.12 renamed it allowPromptModification
+// and its config schema rejects the old allowPromptInjection; earlier versions know only the old name.
+// Setup writes the new one and falls back to the old when this OpenClaw does not recognise it.
+export const PROMPT_GRANT_KEYS = ["allowPromptModification", "allowPromptInjection"];
+
+export function buildEntry(previous, agentId, vaultPath, { promptKey = PROMPT_GRANT_KEYS[0] } = {}) {
   if (!previous || typeof previous !== "object" || Array.isArray(previous)) {
     throw new TypeError("OpenClaw plugin entry must be an object");
   }
@@ -63,21 +68,46 @@ export function buildEntry(previous, agentId, vaultPath) {
     ...previous,
     enabled: true,
     hooks: {
-      ...(previous.hooks ?? {}),
+      // Exactly one of the two prompt grant names: the other fails this OpenClaw's schema.
+      ...Object.fromEntries(Object.entries(previous.hooks ?? {}).filter(([key]) => !PROMPT_GRANT_KEYS.includes(key))),
       allowConversationAccess: true,
-      allowPromptInjection: true
+      [promptKey]: true
     },
     config: nextConfig
   };
 }
 
-function setValue(run, bin, path, value, previous, dryRun) {
+function trySet(run, bin, path, value, previous, dryRun) {
   const args = ["config", "set", path, JSON.stringify(value), "--strict-json"];
   if (dryRun) args.push("--dry-run");
   else if (previous === undefined) args.push("--expect-current-absent");
   else args.push("--expect-current-json", JSON.stringify(previous));
-  const result = invoke(run, bin, args);
-  if (result.status !== 0) throw new TypeError(`OpenClaw rejected the ${path} update; no existing value was overwritten`);
+  return invoke(run, bin, args);
+}
+
+function rejection(path, result) {
+  const why = `${result.stderr ?? ""}\n${result.stdout ?? ""}`.split("\n").map((l) => l.trim())
+    .filter((l) => l && !/ExperimentalWarning|trace-warnings|^openclaw: Retrying/u.test(l)).slice(-3).join(" | ");
+  return new TypeError(`OpenClaw rejected the ${path} update; no existing value was overwritten${why ? ` (${why})` : ""}`);
+}
+
+function setValue(run, bin, path, value, previous, dryRun) {
+  const result = trySet(run, bin, path, value, previous, dryRun);
+  if (result.status !== 0) throw rejection(path, result);
+}
+
+/** The plugin entry this OpenClaw accepts: the current prompt grant name, else the one older versions use. */
+function acceptedEntry(run, bin, previous, agentId, vaultPath) {
+  let first = null;
+  for (const promptKey of PROMPT_GRANT_KEYS) {
+    const next = buildEntry(previous ?? {}, agentId, vaultPath, { promptKey });
+    const result = trySet(run, bin, ENTRY_PATH, next, previous, true);
+    if (result.status === 0) return next;
+    first ??= result;
+    // Only an unknown grant name is worth another try; any other rejection is reported as it is.
+    if (!`${result.stderr ?? ""}${result.stdout ?? ""}`.includes(promptKey)) break;
+  }
+  throw rejection(ENTRY_PATH, first);
 }
 
 export async function runSetup(args, { input = process.stdin, output = process.stdout, run = spawnSync } = {}) {
@@ -101,13 +131,12 @@ export async function runSetup(args, { input = process.stdin, output = process.s
       throw new TypeError(`OpenClaw agent ${agentId} does not exist`);
     }
     const previous = readJson(run, options.bin, ["config", "get", ENTRY_PATH, "--json"], { optional: true });
-    const next = buildEntry(previous ?? {}, agentId, vaultPath);
     const oldAllow = readJson(run, options.bin, ["config", "get", "plugins.allow", "--json"], { optional: true });
     if (oldAllow !== undefined && (!Array.isArray(oldAllow) || !oldAllow.every(item => typeof item === "string"))) {
       throw new TypeError("plugins.allow is not a string list; inspect it before setup");
     }
     const nextAllow = oldAllow && !oldAllow.includes(PLUGIN_ID) ? [...oldAllow, PLUGIN_ID] : null;
-    setValue(run, options.bin, ENTRY_PATH, next, previous, true);
+    const next = acceptedEntry(run, options.bin, previous, agentId, vaultPath);
     if (nextAllow) setValue(run, options.bin, "plugins.allow", nextAllow, oldAllow, true);
     if (options.dryRun) {
       output.write(`Dry run passed. Would enable ${PLUGIN_ID} for ${agentId} with Vault ${vaultPath}` +
