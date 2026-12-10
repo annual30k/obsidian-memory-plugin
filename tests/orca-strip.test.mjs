@@ -2,7 +2,7 @@
 import "./setup-env.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { stripHostContext, hostContextResidue } from "../lib/memory-router/fast-path.js";
+import { stripHostContext, hostContextResidue, isAgentMessage } from "../lib/memory-router/fast-path.js";
 
 const OWNER = "帮我看下 X";
 
@@ -290,4 +290,67 @@ test("12. ReDoS guard: unclosed [Orca: followed by many <<< >>> or unclosed <<< 
     ">>>"
   ].join("\n");
   assertStrippedToOwner(emptyAndInline, "empty fence and non-standalone >>> line");
+});
+
+// "[Orca rules update: …]" resends the bot's name, Tools and Rules first (real transcripts, 2026-12-10):
+// its rule text fired explicit recall on every resend before it was stripped.
+const RULES_UPDATE = [
+  "[Orca rules update: your name and the Tools and Rules below replace the earlier ones in your instructions; nothing else changes.]",
+  "",
+  "Your name is Alex管家. If SOUL.md names you differently, use Alex管家.",
+  "",
+  "## Tools",
+  "",
+  "Which command for which job. Check memory before acting: an earlier listing or MEMORY.md can be out of date.",
+  "- Put text you pass as a flag value in single quotes.",
+  "",
+  "## Rules",
+  "",
+  "- Answer questions and small lookups yourself; don't start a worker for them.",
+  "- Orca may later send \"[Orca rules update]\" with your name and new Tools and Rules."
+].join("\n");
+
+test("13. [Orca rules update: …] before other Orca notes and the owner's message", () => {
+  const injected = [
+    RULES_UPDATE,
+    "",
+    "[Your SOUL.md was updated; this replaces your earlier standing instructions. They rank below the user's current request.]",
+    "",
+    "# Alex管家",
+    "",
+    "## Never",
+    "- 不替主人做决定。",
+    "",
+    "[Orca: your other chats active in the last 48 h, newest first.]",
+    "<<<",
+    'chat:9757 "Home" 15m ago last reply: "已交给汪参谋"',
+    ">>>"
+  ].join("\n");
+  assertStrippedToOwner(injected, "rules update then SOUL resend and Orca block");
+  assertStrippedToOwner(RULES_UPDATE, "rules update alone before the owner's message");
+});
+
+test("14. [Orca rules update: …] or first-run rules right before another agent's mail leave the mail", () => {
+  const mail = "──── From: ORCA_SESSION_ID:821F (orca_session_id:821f) (handoff) ────\nSubject: 批准人都是主人\n主人决定：批准人都是主人本人。";
+  // Orca puts the mail header right after the last rule line, without a blank line.
+  assert.equal(stripHostContext(`${RULES_UPDATE}\n${mail}`), mail);
+  assert.equal(isAgentMessage(`${RULES_UPDATE}\n${mail}`), true);
+  const firstRun = [
+    "[Orca: you are in your first run until your owner's first message here is handled. These rules are for this turn.]",
+    "",
+    "## First run",
+    "",
+    "- You are new. Reply with one short sentence.",
+    "- Don't ask how to check in or what is off-limits."
+  ].join("\n");
+  assert.equal(stripHostContext(`${RULES_UPDATE}\n\n${firstRun}\n${mail}`), mail);
+  assert.equal(isAgentMessage(`${RULES_UPDATE}\n\n${firstRun}\n${mail}`), true);
+  assertStrippedToOwner(firstRun, "first-run rules before the owner's message");
+});
+
+test("15. [Orca rules update: …] without a Rules list drops only its notice line; mid-line mentions stay", () => {
+  assert.equal(stripHostContext("[Orca rules update: x.]\n\n帮我发版"), "帮我发版");
+  assert.equal(hostContextResidue("[Orca rules update: a changed format\n\n帮我发版"), "[Orca rules update");
+  const own = "我想问 [Orca rules update] 这种提示为什么会触发召回";
+  assert.equal(stripHostContext(own), own);
 });
