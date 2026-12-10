@@ -2,7 +2,7 @@
 import "./setup-env.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { evaluateFastPath, stripHostContext } from "../lib/memory-router/fast-path.js";
+import { evaluateFastPath, stripHostContext, isAgentMessage, isSystemMessage, hostContextResidue } from "../lib/memory-router/fast-path.js";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -225,6 +225,22 @@ test("host-injected context is not the user's words", () => {
   const mobileTurn = "1+1等于几\n\n[ClawConnect mobile turn]\nsourceRunId: wx_1791390403690_4sh99nq9\nsessionKey: hermes:20260924_012233_9acd87\nUse [ClawConnect mobile turn] metadata only for ClawConnect file-transfer attribution and message identity. Do not mention it in the answer.";
   assert.equal(stripHostContext(mobileTurn), "1+1等于几");
   assert.equal(stripHostContext(`你的回复怎么这么慢啊${HERMES_SUFFIX}\n\n[ClawConnect mobile turn]\nsourceRunId: wx_1\nsessionKey: main`), "你的回复怎么这么慢啊");
+});
+
+// Claude Code and the Claude desktop app (2026-12-10): <system-reminder> blocks before the user's words, a
+// session started by another session getting that session's brief, and usage-limit notices as whole turns.
+test("Claude Code's reminders, another session's brief and usage-limit notices are not the user's words", () => {
+  const reminder = "<system-reminder>\nWhen asked to suggest the user's next message, suggest nothing.\n</system-reminder>\n\n";
+  assert.equal(stripHostContext(`${reminder}加第 1、2 条`), "加第 1、2 条");
+  assert.equal(isSystemMessage("<system-reminder>\nYour response above was cut off mid-stream.\n</system-reminder>"), true);
+  const brief = "<system-reminder>\nYou are operating in a git worktree.\nWorktree name: x\n</system-reminder>\n\nBackground (from the session that started this one):\n用户维护插件\n\nTask:\n修一下这条测试";
+  assert.equal(isAgentMessage(brief), true, "the starting session's words");
+  assert.equal(isSystemMessage(brief), false);
+  assert.equal(isAgentMessage("修一下这条测试，背景是 Background (from the session that started this one) 那段"), false);
+  assert.equal(isSystemMessage("[Usage limit reached; a short grace allowance remains, then this turn is cut off without warning.]"), true);
+  assert.equal(isSystemMessage("[Earlier usage-limit notes no longer apply. Continue working normally.]"), true);
+  assert.equal(isSystemMessage("[Usage limit] 的提示太烦了，以后都别弹"), false, "the user's own brackets stay");
+  assert.equal(hostContextResidue(stripHostContext("<system-reminder>\nunclosed\n加一条")), "<system-reminder>", "a changed shape is noticed");
 });
 
 test("OpenClaw's heartbeat poll is a system message only when it is the whole message", () => {
