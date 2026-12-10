@@ -92,15 +92,21 @@ function coreFieldWarning(scopeLabel, gaps) {
   return `${scopeLabel}: ${gaps.length} note(s) miss core frontmatter fields, e.g. ${sample}${gaps.length > 3 ? "; …" : ""} — fill them when the note is next edited.`;
 }
 
+/** A candidate's `status` from its frontmatter only (as `omem inbox prune` reads it); body text never counts. */
+function candidateStatus(txt) {
+  const status = parseFrontmatter(txt).data?.status;
+  return typeof status === "string" ? status.trim().toLowerCase() : "";
+}
+
 function scanInboxStats(inboxDir, label) {
   const out = { pending: 0, ingested: 0, discarded: 0, archived: 0, ingestedActive: 0, warnings: [] };
   if (!existsSync(inboxDir)) return out;
   for (const entry of readdirSync(inboxDir, { withFileTypes: true })) {
     if (!entry.isFile() || !entry.name.endsWith(".md")) continue;
-    const txt = readFileSync(join(inboxDir, entry.name), "utf8");
-    if (/status:\s*"?pending-ingest"?/i.test(txt)) out.pending += 1;
-    else if (/status:\s*"?discarded"?/i.test(txt)) out.discarded += 1;
-    else if (/status:\s*"?ingested"?/i.test(txt)) {
+    const status = candidateStatus(readFileSync(join(inboxDir, entry.name), "utf8"));
+    if (status === "pending-ingest") out.pending += 1;
+    else if (status === "discarded") out.discarded += 1;
+    else if (status === "ingested") {
       out.ingested += 1;
       out.ingestedActive += 1;
     } else {
@@ -118,10 +124,10 @@ function scanInboxStats(inboxDir, label) {
           if (depth < 2) walkArchive(full, rel, depth + 1);
         } else if (entry.isFile() && entry.name.endsWith(".md")) {
           out.archived += 1;
-          const txt = readFileSync(full, "utf8");
-          if (/status:\s*"?ingested"?/i.test(txt)) out.ingested += 1;
-          else if (/status:\s*"?discarded"?/i.test(txt)) out.discarded += 1;
-          else if (/status:\s*"?pending-ingest"?/i.test(txt)) {
+          const status = candidateStatus(readFileSync(full, "utf8"));
+          if (status === "ingested") out.ingested += 1;
+          else if (status === "discarded") out.discarded += 1;
+          else if (status === "pending-ingest") {
             out.warnings.push(`Archived candidate in ${label}/archive/${rel} still has status: pending-ingest.`);
           }
         }
