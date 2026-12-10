@@ -537,7 +537,7 @@ Direct Native Action      Call Laya Judge
 }
 ```
 
-以上是 `~/.openclaw/openclaw.json` 中 `plugins.entries["obsidian-memory-plugin"]` 的结构：`config` 是插件配置，`hooks` 是 OpenClaw 授予插件的权限（`before_agent_finalize` 与 `agent_end` 需要 `allowConversationAccess`）。
+以上是 `~/.openclaw/openclaw.json` 中 `plugins.entries["obsidian-memory-plugin"]` 的结构：`config` 是插件配置，`hooks` 是 OpenClaw 授予插件的权限（`before_agent_finalize` 与 `agent_end` 需要 `allowConversationAccess`）。提示词授权的键名随 OpenClaw 版本不同：2026.12 起为 `allowPromptModification`，更早的版本只认 `allowPromptInjection`；两个名字只写一个。`npm run setup:openclaw` 会自动选用本机 OpenClaw 接受的那个，手写配置时请照本机版本填写。
 
 | 字段 | 默认 | 说明 |
 |---|---|---|
