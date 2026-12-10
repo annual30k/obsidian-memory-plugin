@@ -36,6 +36,8 @@ export function supersededTarget(value) {
   if (typeof first !== "string") return null;
   const inner = /\[\[([^\]]+)\]\]/u.exec(first)?.[1] ?? first.replace(/^\[+|\]+$/gu, "");
   const clean = inner.trim();
+  // `superseded_by: null` (the template's "no replacement") may arrive as a string from a light YAML parser.
+  if (/^(?:null|~)$/iu.test(clean)) return null;
   return clean || null;
 }
 

@@ -254,6 +254,12 @@ test("checkVault resolves superseded_by by path, not by a file name another note
     rmSync(newNote);
     assert.ok(issues().some((s) => s.includes("superseded_by missing")), JSON.stringify(issues()));
 
+    // `superseded_by: null` is the template's "no replacement", not a link.
+    for (const v of ["null", "~", '"null"']) {
+      writeFileSync(oldNote, page(`deprecated: true\nsuperseded_by: ${v}\n`));
+      assert.deepEqual(issues(), [], v);
+    }
+
     // A bare name that only matches the deprecated note itself is not a replacement.
     writeFileSync(oldNote, page('deprecated: true\nsuperseded_by: "[[runbook]]"\n'));
     assert.ok(issues().some((s) => s.includes("superseded_by missing")), JSON.stringify(issues()));
