@@ -55,8 +55,15 @@ try {
     stdio: ["ignore", "pipe", "pipe"]
   });
   const version = run(["--version"]).trim();
-  execFileSync(process.execPath, [join(packageRoot, "scripts", "setup-openclaw.mjs"),
-    "--vault", vault, "--agent", "main", "--yes"], {
+  const setup = join(packageRoot, "scripts", "setup-openclaw.mjs");
+  // README tells users to rehearse first; --dry-run must pass on this OpenClaw and change nothing.
+  const rehearsal = execFileSync(process.execPath, [setup, "--vault", vault, "--agent", "main", "--dry-run"], {
+    env, cwd: sandbox, encoding: "utf8", timeout: 30000,
+    stdio: ["ignore", "pipe", "pipe"]
+  });
+  assert.match(rehearsal, /Dry run passed/u);
+  assert.deepEqual(JSON.parse(await readFile(configPath, "utf8")).plugins.entries["obsidian-memory-plugin"], { enabled: false });
+  execFileSync(process.execPath, [setup, "--vault", vault, "--agent", "main", "--yes"], {
     env, cwd: sandbox, encoding: "utf8", timeout: 30000,
     stdio: ["ignore", "pipe", "pipe"]
   });
@@ -64,7 +71,10 @@ try {
   assert.ok(configured.config, JSON.stringify(configured));
   assert.equal(configured.config.agentConfigs.main.vaultPath, vault);
   // OpenClaw 2026.12+ calls the grant allowPromptModification; earlier versions allowPromptInjection.
-  assert.equal(configured.hooks.allowPromptModification ?? configured.hooks.allowPromptInjection, true);
+  // Exactly one of the two: the other name fails that OpenClaw's schema.
+  const promptGrants = ["allowPromptModification", "allowPromptInjection"].filter((key) => Object.hasOwn(configured.hooks, key));
+  assert.equal(promptGrants.length, 1, JSON.stringify(configured));
+  assert.equal(configured.hooks[promptGrants[0]], true, JSON.stringify(configured));
   const raw = run(["plugins", "inspect", "obsidian-memory-plugin", "--runtime", "--json"]);
   const offset = raw.indexOf("{");
   assert.ok(offset >= 0, "Expected JSON plugin inspection");
@@ -96,7 +106,7 @@ try {
   }
   console.log(JSON.stringify({
     version, pluginVersion: report.plugin.version, pluginId: report.plugin.id, status: report.plugin.status,
-    hooks: report.typedHooks.map(hook => hook.name).sort(),
+    hooks: report.typedHooks.map(hook => hook.name).sort(), promptGrant: promptGrants[0],
     skillSource: "extracted tarball",
     verifiedSkillFiles: skillFiles.length,
     liveGatewayChanged: false, syntheticVaultOnly: true,
