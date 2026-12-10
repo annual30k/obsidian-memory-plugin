@@ -108,10 +108,17 @@ path; direct file access is never permission to inspect unrelated Vault content.
    no match, a project whose `remotes` include the checkout's Git origin is the
    same repository at another path (another machine sharing this Vault). If ID
    and root disagree, stop and clarify.
-3. The OpenClaw Gateway cwd or Agent workspace is not automatically a code
+3. A directory under a project's `hubs` (an agent team's workspace, such as
+   Orca's `~/.orca/bots`, where every bot starts whatever it works on) is a
+   multi-project hub, not the project itself: resolve the project from what
+   the task operates on (a project it names, the repository, paths or servers
+   it touches). The project declaring the hub applies only to work on the hub
+   itself (its agents, roles, configuration). If unclear, ask; never onboard a
+   hub folder as a new project.
+4. The OpenClaw Gateway cwd or Agent workspace is not automatically a code
    project. If the target cannot be established, ask for it instead of scanning
    other projects. Do not read unrelated private scopes to find a likely match.
-4. A checkout matched only by its remote is bound, not onboarded: run
+5. A checkout matched only by its remote is bound, not onboarded: run
    `omem projects bind <id> <git root> --yes`, which appends this root (and
    remote) to that project, and give a one-line receipt. Never create a second
    ID for a repository whose remote is already registered. A linked worktree
@@ -119,18 +126,18 @@ path; direct file access is never permission to inspect unrelated Vault content.
    project. `bind` on one records its main checkout instead (or nothing for a
    bare repository's worktree); if neither the main checkout nor the remote
    identifies a project, hold the findings and ask, as for an unresolved scope.
-5. On first use of a confirmed, unbound code project, onboard only that project:
+6. On first use of a confirmed, unbound code project, onboard only that project:
    a filesystem-safe root name plus the first eight SHA-256 characters of its
    physical absolute path is the `project_id`. Append its private mapping
    without changing existing entries. If that ID belongs to another root, stop.
    Then `omem projects bind <id> <git root> --yes` records its Git remote.
-6. Create missing project directories and seed AGENTS/rules/index/log from Vault
+7. Create missing project directories and seed AGENTS/rules/index/log from Vault
    templates, filling only known identity fields. Template selection and missing
    template handling are in [references/templates.md](references/templates.md).
    The unit contains `AGENTS.md`, `rules.md`, `inbox/assets/`, `raw/assets/`,
    baseline `wiki/decisions/`, `wiki/pitfalls/`, `wiki/knowledge/`,
    `checkpoints/`, `index.md` and `log.md`.
-7. Give a short first-binding receipt. Never bulk-discover projects, create a
+8. Give a short first-binding receipt. Never bulk-discover projects, create a
    separate nested binding when its Git root is bound, or change an existing
    binding without explicit user approval. Do not invent project facts. When
    the same code turns out to be registered under two ids, offer
@@ -183,8 +190,9 @@ other pending evidence: they are unreviewed and may be wrong. You never need to
 act for the digest. When the hint says the digest staged candidates since the
 last conversation, tell the user in one short sentence at the end of your reply
 that they are waiting for review; do not open or change them unless asked. When
-it says findings are held because their session had no project, ask the user
-one short question (which project, Global, or discard) and act on the answer
+it says findings are held (their session had no project, or they seem to be
+about another project than the session's), ask the user one short question
+(the suggested or another project, Global, or discard) and act on the answer
 only with the digest commands the hint names, never by writing the Vault
 yourself.
 

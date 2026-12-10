@@ -6,8 +6,10 @@
  *   omem digest --now                    digest every queued session now
  *   omem digest --dry-run                report what would be written, write nothing, keep the queues
  *   omem digest --json                   machine-readable output
- *   omem digest --held                   findings held because their session had no project
- *   omem digest --file <id> --project <projectId> | --global     file a held finding
+ *   omem digest --held                   findings held for your decision: their session had no project, or
+ *                                        they seem to be about another project than the session's
+ *   omem digest --file <id> [--project <projectId> | --global]   file a held finding (default: the
+ *                                        project suggested for it, when there is one)
  *   omem digest --discard <id>           drop a held finding
  *   omem digest --stats [--days N]       what became of the digest's candidates (pending / ingested / removed)
  *
@@ -169,7 +171,8 @@ async function digestWithLock(args) {
   }
 }
 
-const KIND_LABEL = { turn: "session conclusion", statement: "user statement", explicit: "explicit request" };
+const KIND_LABEL = { turn: "session conclusion", statement: "user statement", explicit: "explicit request", extracted: "extracted finding" };
+const HELD_REASON = { other_project: "about another project than the session's", hub_unplaced: "multi-project hub, project unclear", no_project: "session had no project" };
 
 function firstLine(text, max = 90) {
   const line = String(text ?? "").split("\n").map((l) => l.trim()).find(Boolean) ?? "";
@@ -179,9 +182,9 @@ function firstLine(text, max = 90) {
 function printSummary(summary, args, out) {
   out.write(`Sessions digested: ${summary.processed}${args.dryRun ? " (dry run, nothing written)" : ""}\n`);
   for (const w of summary.written) out.write(`  + ${w.path} (${KIND_LABEL[w.kind] ?? w.kind})\n`);
-  if (summary.held.length) out.write(`  held (no project, waiting for your decision): ${summary.held.map((h) => h.id).join(", ")}; see: omem digest --held\n`);
+  if (summary.held.length) out.write(`  held (project unresolved or another project's, waiting for your decision): ${summary.held.map((h) => h.id).join(", ")}; see: omem digest --held\n`);
   const reasons = {};
-  for (const s of summary.skipped) if (s.reason !== "held_no_project") reasons[s.reason] = (reasons[s.reason] ?? 0) + 1;
+  for (const s of summary.skipped) if (s.reason !== "held_no_project" && s.reason !== "held_other_project") reasons[s.reason] = (reasons[s.reason] ?? 0) + 1;
   if (Object.keys(reasons).length) out.write(`  skipped: ${Object.entries(reasons).map(([k, v]) => `${k} ${v}`).join(", ")}\n`);
   if (summary.paused) out.write(`  Model extraction failed${summary.paused.error ? ` (${summary.paused.error})` : ""}; paused until ${summary.paused.until}, queues kept (--now tries anyway).\n`);
   else if (summary.processed === 0) out.write("  Nothing idle to digest (use --now to digest open sessions too).\n");
@@ -189,11 +192,8 @@ function printSummary(summary, args, out) {
 
 async function heldCommands(args, out) {
   if (args.file) {
-    if (!args.project && !args.global) {
-      out.write("Say where it goes: --project <projectId> or --global.\n");
-      return 1;
-    }
     const res = fileHeld(args.file, { projectId: args.project ?? null, global: Boolean(args.global), vaultPath: resolveVaultPath() });
+    if (res.error === "no_scope") { out.write("Say where it goes: --project <projectId> or --global.\n"); return 1; }
     out.write(res.path ? `Filed ${args.file} as ${res.path}\n` : `Not filed (${res.error}).\n`);
     return res.path ? 0 : 1;
   }
@@ -203,14 +203,15 @@ async function heldCommands(args, out) {
     return ok ? 0 : 1;
   }
   const held = listHeld();
-  if (args.json) { out.write(JSON.stringify(held.map((h) => ({ id: h.id, heldAt: h.heldAt, host: h.host, kind: h.item.kind, prompt: h.item.prompt, reply: h.item.reply ?? null })), null, 2) + "\n"); return 0; }
+  const text = (h) => (h.item.kind === "extracted" ? h.item.statement : h.item.kind === "turn" ? h.item.reply : h.item.prompt);
+  if (args.json) { out.write(JSON.stringify(held.map((h) => ({ id: h.id, heldAt: h.heldAt, host: h.host, kind: h.item.kind, reason: h.reason ?? "no_project", suggested: h.suggested ?? null, title: h.item.title ?? null, text: text(h) ?? null, prompt: h.item.prompt, reply: h.item.reply ?? null })), null, 2) + "\n"); return 0; }
   if (!held.length) { out.write("No held findings.\n"); return 0; }
-  out.write(`${held.length} finding(s) held because their session had no project (kept 30 days):\n`);
+  out.write(`${held.length} finding(s) held for your decision (kept 30 days):\n`);
   for (const h of held) {
-    out.write(`  ${h.id}  ${h.heldAt.slice(0, 16).replace("T", " ")}  ${h.host}  ${KIND_LABEL[h.item.kind] ?? h.item.kind}\n`);
-    out.write(`      ${firstLine(h.item.kind === "turn" ? h.item.reply : h.item.prompt)}\n`);
+    out.write(`  ${h.id}  ${h.heldAt.slice(0, 16).replace("T", " ")}  ${h.host}  ${KIND_LABEL[h.item.kind] ?? h.item.kind}  (${HELD_REASON[h.reason ?? "no_project"] ?? h.reason}${h.suggested ? `; suggested: ${h.suggested}` : ""})\n`);
+    out.write(`      ${firstLine(text(h))}\n`);
   }
-  out.write("File one: omem digest --file <id> --project <projectId> (or --global); drop one: omem digest --discard <id>\n");
+  out.write("File one: omem digest --file <id> [--project <projectId> | --global] (without them: the suggested project); drop one: omem digest --discard <id>\n");
   return 0;
 }
 

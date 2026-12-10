@@ -60,8 +60,8 @@ test("extractSession makes one call for a short session, parts plus a merge for 
 
 test("the merge prompt lists every item with its turn", () => {
   const p = buildMergePrompt({ turns: [] }, [item({ turn: 4 }), item({ kind: "decision", title: "只做小程序" })], { limit: 4 });
-  assert.match(p, /1\. \[pitfall, project, turn 4\]/u);
-  assert.match(p, /2\. \[decision, project, turn 2\] 只做小程序/u);
+  assert.match(p, /1\. \[pitfall, project, project unknown, turn 4\]/u);
+  assert.match(p, /2\. \[decision, project, project unknown, turn 2\] 只做小程序/u);
   assert.match(p, /at most 4 items/u);
 });
 

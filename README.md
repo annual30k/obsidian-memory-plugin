@@ -16,7 +16,7 @@
   → Obsidian CLI → Obsidian 应用（仅应用专属操作）
 ```
 
-当前包版本：`0.21.3`。本包仅包含一个 Skill：`skills/obsidian-memory/`，
+当前包版本：`0.22.0`。本包仅包含一个 Skill：`skills/obsidian-memory/`，
 及其流程参考和 14 个最小记忆模板。
 **不打包、不复制、不重写 obsidian-skills。**
 
@@ -97,7 +97,7 @@ cd obsidian-memory-plugin
 
 ```sh
 shasum -a 256 -c SHA256SUMS
-openclaw plugins install ./obsidian-memory-plugin-0.21.3.tgz
+openclaw plugins install ./obsidian-memory-plugin-0.22.0.tgz
 ```
 
 下例是从源码目录安装：
@@ -549,8 +549,8 @@ npm run check:vault -- --vault /path/to/vault
 npm run laya:eval
 npm test
 npm pack
-node tests/openclaw-smoke.mjs obsidian-memory-plugin-0.21.3.tgz
-node tests/host-package-smoke.mjs obsidian-memory-plugin-0.21.3.tgz
+node tests/openclaw-smoke.mjs obsidian-memory-plugin-0.22.0.tgz
+node tests/host-package-smoke.mjs obsidian-memory-plugin-0.22.0.tgz
 openclaw plugins inspect obsidian-memory-plugin --runtime --json
 openclaw skills --agent main info obsidian-memory
 openclaw skills --agent main info obsidian-cli
@@ -704,11 +704,29 @@ Laya 只看提示文本，不知道 Vault 里已经有哪些笔记。插件会�
 
 - **显式要求**（"记住……""记一下这个坑"）：回合内同步完成，agent 按 Skill 写 inbox 候选。OpenClaw / Codex / Claude Code 在回合结束时检查 inbox 里有没有这一轮新写或更新的候选，没有就要求模型补一轮（每次请求最多一次）。回合结束时仍没写入的（agent 没照做，或 Antigravity / Hermes 这类没有回合结束控制的宿主），由后台整理把你的原话写成候选，不会丢。
 - **自动暂存**（`autoCapture: "digest"`，默认）：回合结束时钩子只把本轮提问和最终回复（≥ 200 字，脱敏后）追加到本地队列，不调用模型、不让你等。会话空闲 20 分钟后，后台的会话整理把整个会话交给本机的一个大模型 CLI（优先已登录的 Codex，用你在 Codex 里配置的模型；没有就用 Hermes。macOS 用 Codex 应用自带的 CLI，Windows / Linux 用 PATH 里的 `codex` / `hermes`（npm 安装的 `.cmd` 也可以），`CODEX_BIN` / `HERMES_BIN` 可指定路径），由它挑出以后的会话还用得上、代码里又看不出来的内容：决策和原因、你定下的做法、你本人的偏好、环境事实，只在会反复踩到时才记技术坑；进度汇报、普通 bug 修复、你的提问本身都不记。每个会话最多 3～5 条（按会话长度），每条是一句能独立看懂的陈述加会话里的原话证据，标 `origin: auto-digest`。调用在后台进行（每个会话约 10～30 秒），关闭钩子和插件、不留会话记录；失败时保留队列下次重试。本机两个 CLI 都没有时，退回按结论词和 Laya 分选轮次的旧办法（原话证据，质量明显较差，`npm run doctor` 会提示）。你不再聊天也会整理（后台等待进程），下一轮 agent 会用一句话告诉你暂存了几条；`npm run doctor` 能看到队列积压和上次整理时间。OpenClaw 的定时任务、心跳和模型报错的回合不入队。Vault 未初始化、项目 `rules.md` 里写了 `no-auto-capture`、含凭据时都不写；项目内容不会进 Global。**会话没有对应项目时不猜范围**：结论先放在 Vault 之外的暂存区，下一轮 agent 会问你归到哪个项目、Global 还是丢弃（关于你本人的偏好，如"我对花生过敏"，直接进 Global）；30 天未处理自动过期。五个宿主都覆盖：Codex 和 Claude Code `Stop`、OpenClaw `agent_end`、Hermes `post_llm_call`、Antigravity 在下一轮开始时补记上一轮、会话空闲后从会话记录补记最后一轮。
+- **按结论归项目**：整理时模型拿到 `projects.yaml` 里的项目清单（id、代码目录名、仓库名、可选的 `description`），给每条结论标上它讲的是哪个项目。普通会话照旧归当前目录的项目；只有某条结论明确属于另一个已登记项目（会话操作了那个项目的代码、服务器或部署，或点了它的名）时，不会自动写过去，而是放进暂存区等你确认，并附上建议的项目。模型也会看到各项目 inbox 里还没处理的候选标题，同一件事换个说法也不再重复记。另一个 agent 发进会话的消息（如 Orca bot 之间的 `──── From: … ────` 交接、提问、状态汇报）会标成"其他 agent 的消息"交给模型，不当作你的原话，也不会被当成你的长期规则暂存。Orca 在消息前注入的 `[Orca: …]` 说明块、bot 人设更新时重发的整份 SOUL.md 会先去掉；Orca 定时发给 bot 的只读巡检（"Look around: …"）和新 bot 的首次设置不是你的对话，不入队。这些识别靠匹配宿主固定的写法，所以有两层兜底：整理模型被告知夹在消息里的人设、配置和宿主说明不是你的话；剥完后行首仍留着这类痕迹（如 `[Orca: `）时只记下标记和时间（不记内容），`npm run doctor` 会提示"宿主可能改了格式"。"暂存了几条""有几条等你决定"这类提醒只说一次，所以只在你自己发的消息里带出，不会被 bot 之间的交接消息领走。
+- **只记长期记忆，不当记事本**：三条规则和接了多少个 bot 无关。① 你一句话都没说的会话（只有 bot 之间交接、自动任务）只可能留下一条会反复踩到的坑；你的决定在你说话的那场会话里已经记过，转述不再重复记。② 一个 inbox 里待审的自动候选达到 10 条后，只再收你亲口定的决定、做法、偏好（以及你说"记住"的），其余直接放弃，下一轮会提醒你审一下 inbox。③ 模型能看到相关项目 wiki 里已有的页面标题，已经写进知识库的不再提。
+- **多项目入口**（`hubs`）：Orca 这类 agent 团队里，每个 bot 都在自己的文件夹里启动，却要处理各个项目。把这个目录写进团队项目的 `hubs` 后，从这里启动的会话不再整个归到团队项目：每条结论按它讲的项目分别写入，讲团队本身的（bot、分工、配置）才进团队项目，判断不出的暂存问你。在这里查记忆时，问题里点名了恰好一个项目，就按那个项目查。点名可以用项目 id、代码目录名、仓库名，或在 `aliases` 里登记的别名（如"碎了个碗""Relay"）；普通会话里点名别的项目，也会顺带查那个项目。
+
+  ```yaml
+  - id: agent-team-1a2b3c4d
+    roots:
+      - /Users/me/.orca
+    hubs:
+      - /Users/me/.orca/bots
+    description: Orca 多 bot 团队本身（bot 设定、分工、模型路由）
+    scope: private
+  - id: broken-bowl-casual-5e6f7a8b
+    roots:
+      - /Users/me/code/broken-bowl-casual
+    aliases: [碎了个碗]
+    scope: private
+  ```
 
 ```sh
 omem digest              # 立即整理已空闲的会话
 omem digest --now        # 包括还没空闲的会话
-omem digest --held       # 因会话没有项目而暂存的发现；--file <id> --project <id>（或 --global）/ --discard <id>
+omem digest --held       # 暂存待你决定的发现（会话没有项目、多项目入口里判断不出、或像是另一个项目的），附建议项目；--file <id>（按建议项目）/ --file <id> --project <id>（或 --global）/ --discard <id>
 omem digest --stats      # 候选最后的去向：待审 / 已 ingest / 被删（保留率）
 omem digest --dry-run    # 只报告会写什么
 ```
