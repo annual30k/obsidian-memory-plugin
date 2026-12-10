@@ -119,7 +119,7 @@ test("resolveExtractor prefers a logged-in Codex, then Hermes, and honours off",
   const codexHome = path.join(dir, "codex-home");
   fs.mkdirSync(codexHome);
   const bin = (name) => { const p = path.join(dir, name); fs.writeFileSync(p, "#!/bin/sh\n", { mode: 0o755 }); return p; };
-  const env = { CODEX_BIN: bin("codex"), PATH: "", HOME: dir, HERMES_BIN: bin("hermes") };
+  const env = { CODEX_BIN: bin("codex"), PATH: "", HOME: dir, HERMES_BIN: bin("hermes"), OBSIDIAN_MEMORY_LAYA_DIR: path.join(dir, "laya") };
   assert.equal(resolveExtractor({ preference: "off", env, codexHome }), null);
   assert.equal(resolveExtractor({ env, codexHome }).name, "hermes", "Codex without a login is skipped");
   fs.writeFileSync(path.join(codexHome, "auth.json"), "{}");
