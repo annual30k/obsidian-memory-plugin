@@ -8,8 +8,8 @@ import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { buildEntry, runSetup } from "../scripts/setup-openclaw.mjs";
 
-function host({ entry, allow, agents = [{ id: "main" }, { id: "health-manager" }], unknownHookKeys = [] } = {}) {
-  const state = { entry, allow, writes: [], dryRuns: 0 };
+function host({ entry, allow, agents = [{ id: "main" }, { id: "health-manager" }], unknownHookKeys = [], rejectEntry } = {}) {
+  const state = { entry, allow, writes: [], dryRuns: 0, sets: [] };
   const run = (_bin, args) => {
     if (args[0] === "agents") return { status: 0, stdout: JSON.stringify(agents) };
     if (args[0] === "config" && args[1] === "get") {
@@ -23,6 +23,8 @@ function host({ entry, allow, agents = [{ id: "main" }, { id: "health-manager" }
       const expected = args.indexOf("--expect-current-json");
       const unknown = key === "entry" && Object.keys(JSON.parse(args[3]).hooks ?? {}).find((k) => unknownHookKeys.includes(k));
       if (args.includes("--dry-run")) state.dryRuns++;
+      state.sets.push(args);
+      if (key === "entry" && rejectEntry) return { status: 1, stdout: "", stderr: rejectEntry };
       if (unknown) return { status: 1, stdout: "", stderr: `Dry run failed: config schema validation failed.\n- - plugins.entries.obsidian-memory-plugin.hooks: Unrecognized key: "${unknown}"\n` };
       if (!args.includes("--dry-run")) {
         if (expected >= 0) assert.deepEqual(state[key], JSON.parse(args[expected + 1]));
@@ -113,6 +115,54 @@ test("OpenClaw setup writes the prompt grant name this OpenClaw accepts", async 
     await assert.rejects(runSetup(["--vault", vault, "--agent", "main", "--yes"], { input: new PassThrough(), output: new PassThrough(), run: neither.run }),
       /rejected the plugins\.entries\.obsidian-memory-plugin update.*Unrecognized key: "allowPromptModification"/u);
     assert.deepEqual(neither.state.writes, []);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("OpenClaw setup reports a rejection that is not about the grant name without trying the other name", async () => {
+  const root = mkdtempSync(join(tmpdir(), "obsidian-memory-openclaw-"));
+  try {
+    const vault = join(root, "vault");
+    mkdirSync(vault);
+    const { state, run } = host({ rejectEntry: "Dry run failed: config schema validation failed.\n- plugins.entries.obsidian-memory-plugin.config: Invalid input\n" });
+    await assert.rejects(runSetup(["--vault", vault, "--agent", "main", "--yes"], { input: new PassThrough(), output: new PassThrough(), run }),
+      /rejected the plugins\.entries\.obsidian-memory-plugin update.*config: Invalid input/u);
+    assert.equal(state.dryRuns, 1, "only the current grant name is tried");
+    assert.deepEqual(state.writes, []);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("OpenClaw buildEntry moves to one grant name in either direction, keeps other hooks and leaves its input alone", () => {
+  for (const [from, to] of [["allowPromptInjection", "allowPromptModification"], ["allowPromptModification", "allowPromptInjection"]]) {
+    const previous = { enabled: false, hooks: { [from]: true, allowConversationAccess: false, timeoutMs: 5000 } };
+    const snapshot = structuredClone(previous);
+    const entry = buildEntry(previous, "main", "/vault", { promptKey: to });
+    assert.deepEqual(entry.hooks, { allowConversationAccess: true, timeoutMs: 5000, [to]: true });
+    assert.deepEqual(previous, snapshot, "the previous entry is not mutated");
+  }
+});
+
+test("OpenClaw setup rehearses with --dry-run alone and writes with the current-value guard", async () => {
+  const root = mkdtempSync(join(tmpdir(), "obsidian-memory-openclaw-"));
+  try {
+    const vault = join(root, "vault");
+    mkdirSync(vault);
+    const guards = (args) => args.filter((arg) => arg.startsWith("--expect-current"));
+    const dry = host({ entry: { enabled: false }, allow: ["other"], unknownHookKeys: ["allowPromptInjection"] });
+    await runSetup(["--vault", vault, "--agent", "main", "--dry-run"], { input: new PassThrough(), output: new PassThrough(), run: dry.run });
+    assert.equal(dry.state.sets.length, 2);
+    for (const args of dry.state.sets) {
+      assert.ok(args.includes("--dry-run"));
+      assert.deepEqual(guards(args), [], "OpenClaw refuses --expect-current-* together with --dry-run");
+    }
+
+    const real = host({ entry: { enabled: false }, unknownHookKeys: ["allowPromptInjection"] });
+    await runSetup(["--vault", vault, "--agent", "main", "--yes"], { input: new PassThrough(), output: new PassThrough(), run: real.run });
+    const write = real.state.sets.find((args) => !args.includes("--dry-run"));
+    assert.deepEqual(guards(write), ["--expect-current-json"]);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
