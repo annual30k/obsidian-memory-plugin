@@ -63,7 +63,8 @@ try {
   const configured = JSON.parse(run(["config", "get", "plugins.entries.obsidian-memory-plugin", "--json"]));
   assert.ok(configured.config, JSON.stringify(configured));
   assert.equal(configured.config.agentConfigs.main.vaultPath, vault);
-  assert.equal(configured.hooks.allowPromptInjection, true);
+  // OpenClaw 2026.12+ calls the grant allowPromptModification; earlier versions allowPromptInjection.
+  assert.equal(configured.hooks.allowPromptModification ?? configured.hooks.allowPromptInjection, true);
   const raw = run(["plugins", "inspect", "obsidian-memory-plugin", "--runtime", "--json"]);
   const offset = raw.indexOf("{");
   assert.ok(offset >= 0, "Expected JSON plugin inspection");

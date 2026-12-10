@@ -506,7 +506,7 @@ Direct Native Action      Call Laya Judge
   "enabled": true,
   "hooks": {
     "allowConversationAccess": true,
-    "allowPromptInjection": true
+    "allowPromptModification": true
   },
   "config": {
     "agentConfigs": {

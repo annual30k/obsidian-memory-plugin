@@ -149,7 +149,7 @@ npx skills add https://github.com/kepano/obsidian-skills
         "enabled": true,
         "hooks": {
           "allowConversationAccess": true,
-          "allowPromptInjection": true
+          "allowPromptModification": true
         },
         "config": {
           "agentId": "main",
@@ -161,6 +161,8 @@ npx skills add https://github.com/kepano/obsidian-skills
   }
 }
 ```
+
+OpenClaw 2026.12 起该授权叫 `allowPromptModification`；更早的版本只认 `allowPromptInjection`，请改用旧名（两个名字只写一个，新版会拒绝旧名）。安装脚本会自动选对。
 
 配置：
 

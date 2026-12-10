@@ -140,7 +140,7 @@ function openclawSetup() {
     auth: { profiles: { [`${openclawProvider}:default`]: ambient.auth?.profiles?.[`${openclawProvider}:default`] } },
     agents: { defaults: { model: { primary: openclawModel }, workspace: projectA } },
     plugins: { allow: ["obsidian-memory-plugin"], load: { paths: [pluginRoot] }, entries: {
-      "obsidian-memory-plugin": { enabled: true, hooks: { allowPromptInjection: true, allowConversationAccess: true },
+      "obsidian-memory-plugin": { enabled: true, hooks: { allowPromptModification: true, allowConversationAccess: true },
         config: { agentConfigs: { main: { vaultPath: vault, projectId: "project-a" } } } }
     } }
   }, null, 2));
