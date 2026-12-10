@@ -1,6 +1,6 @@
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeprecatedFrontmatter, parseFrontmatter } from "../lib/memory-router/vault-index.js";
 import { parseProjectsYaml as parseProjectEntries } from "../lib/vault-transfer/projects.js";
@@ -37,6 +37,30 @@ export function supersededTarget(value) {
   const inner = /\[\[([^\]]+)\]\]/u.exec(first)?.[1] ?? first.replace(/^\[+|\]+$/gu, "");
   const clean = inner.trim();
   return clean || null;
+}
+
+/**
+ * Resolve a `superseded_by` link of a note in project `projectId` the way Obsidian does, by path
+ * rather than by bare file name: notes in different folders or projects may share a name (two
+ * projects each with a `release-runbook`), and a bare-name match would find the wrong one or the
+ * deprecated note itself. A full Vault path (`20-Projects/<other>/wiki/...`) is read from disk; a
+ * project path (`wiki/knowledge/x`, `knowledge/x`) matches by path suffix; a bare name matches by
+ * file name. The note itself never counts as its own replacement.
+ * `wikiNotes` lists this project's pages as { rel: "wiki/<cat>/<stem>", stem, deprecated }.
+ */
+export function resolveSupersededTarget(vaultPath, projectId, wikiNotes, link, fromRel) {
+  const path = link.split("|")[0].split("#")[0].trim().replace(/\.md$/u, "");
+  const ownPrefix = `20-Projects/${projectId}/`;
+  const local = path.startsWith(ownPrefix) ? path.slice(ownPrefix.length) : path;
+  if (/^(?:00-System|10-Global|20-Projects|30-Shared)\//u.test(local)) {
+    const root = resolve(vaultPath);
+    const file = resolve(root, `${local}.md`);
+    if (!file.startsWith(root + sep) || !existsSync(file) || !statSync(file).isFile()) return { exists: false, deprecated: false };
+    return { exists: true, deprecated: isDeprecatedFrontmatter(parseFrontmatter(readFileSync(file, "utf8")).data) };
+  }
+  const matches = wikiNotes.filter((n) => n.rel !== fromRel && (local.includes("/") ? n.rel === local || n.rel.endsWith(`/${local}`) : n.stem === local));
+  if (matches.length === 0) return { exists: false, deprecated: false };
+  return { exists: true, deprecated: matches.every((n) => n.deprecated) };
 }
 
 // Required frontmatter per note kind (references/templates.md "Core frontmatter fields").
@@ -353,7 +377,7 @@ export function checkVault(vaultPath) {
       const wikiFiles = new Set();
       const subIndexStems = new Set();
       const subIndexPaths = [];
-      const deprecatedWikiStems = new Set();
+      const wikiNotes = []; // { rel: "wiki/<cat>/<stem>", stem, deprecated }
       const supersededChecks = [];
       if (existsSync(pWiki)) {
         for (const entry of readdirSync(pWiki, { withFileTypes: true })) {
@@ -382,14 +406,11 @@ export function checkVault(vaultPath) {
             const missingCore = missingCoreFields("derived", fm);
             if (missingCore.length) stats.missingCoreFields.push({ note: `wiki/${cat}/${wf}`, missing: missingCore });
             const deprecated = isDeprecatedFrontmatter(fm);
+            wikiNotes.push({ rel: `wiki/${cat}/${stem}`, stem, deprecated });
             if (deprecated) {
               stats.wikiDeprecated += 1;
-              deprecatedWikiStems.add(stem);
               const target = supersededTarget(fm.superseded_by);
-              if (target) {
-                const supStem = basename(target.split("|")[0]).replace(/\.md$/, "");
-                supersededChecks.push({ from: `${cat}/${wf}`, raw: target, stem: supStem });
-              }
+              if (target) supersededChecks.push({ from: `${cat}/${wf}`, fromRel: `wiki/${cat}/${stem}`, raw: target });
             } else if (repoRoots.length > 0) {
               const missingPaths = [];
               for (const rel of extractRepoFileRefs(body)) {
@@ -423,9 +444,10 @@ export function checkVault(vaultPath) {
       }
 
       for (const check of supersededChecks) {
-        if (!wikiFiles.has(check.stem)) {
+        const target = resolveSupersededTarget(vaultPath, pName, wikiNotes, check.raw, check.fromRel);
+        if (!target.exists) {
           stats.brokenLinks.push(`${check.from} -> superseded_by missing: [[${check.raw}]]`);
-        } else if (deprecatedWikiStems.has(check.stem)) {
+        } else if (target.deprecated) {
           stats.warnings.push(`${check.from} -> superseded_by points to another deprecated note: [[${check.raw}]]`);
         }
       }

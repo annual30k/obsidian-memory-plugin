@@ -187,6 +187,58 @@ test("checkVault handles hierarchical sub-indexes, deprecated superseded_by vali
   }
 });
 
+test("checkVault resolves superseded_by by path, not by a file name another note shares", () => {
+  const root = mkdtempSync(join(tmpdir(), "vault-superseded-path-"));
+  try {
+    const vault = join(root, "vault");
+    mkdirSync(join(vault, "00-System", "templates"), { recursive: true });
+    for (const t of EXPECTED_TEMPLATES) writeFileSync(join(vault, "00-System", "templates", t), bundledTemplate(t));
+    writeFileSync(join(vault, "AGENTS.md"), "# Vault\n");
+    writeFileSync(join(vault, "Home.md"), "# Home\n");
+    writeFileSync(join(vault, "00-System", "projects.yaml"), "projects:\n  - id: old\n    roots: []\n    scope: private\n  - id: new\n    roots: []\n    scope: private\n");
+    const page = (extra) => `---\ntitle: Runbook\n${extra}sources: ["[[raw-1]]"]\n---\n# Runbook\n`;
+    for (const id of ["old", "new"]) {
+      const p = join(vault, "20-Projects", id);
+      mkdirSync(join(p, "wiki", "knowledge"), { recursive: true });
+      mkdirSync(join(p, "raw"), { recursive: true });
+      writeFileSync(join(p, "raw", "raw-1.md"), "---\ntitle: Raw\n---\n");
+      writeFileSync(join(p, "index.md"), "# Index\n");
+    }
+    const oldNote = join(vault, "20-Projects", "old", "wiki", "knowledge", "runbook.md");
+    const newNote = join(vault, "20-Projects", "new", "wiki", "knowledge", "runbook.md");
+    const issues = () => {
+      const r = checkVault(vault).projects.old;
+      return [...r.brokenLinks, ...r.warnings].filter((s) => s.includes("superseded_by"));
+    };
+
+    // Moved to another project under the same file name: the active target is found, not the note itself.
+    writeFileSync(oldNote, page('deprecated: true\nsuperseded_by: "[[20-Projects/new/wiki/knowledge/runbook]]"\n'));
+    writeFileSync(newNote, page(""));
+    assert.deepEqual(issues(), []);
+
+    // The other project's target is itself deprecated, or gone.
+    writeFileSync(newNote, page("deprecated: true\n"));
+    assert.ok(issues().some((s) => s.includes("points to another deprecated note")), JSON.stringify(issues()));
+    rmSync(newNote);
+    assert.ok(issues().some((s) => s.includes("superseded_by missing")), JSON.stringify(issues()));
+
+    // A bare name that only matches the deprecated note itself is not a replacement.
+    writeFileSync(oldNote, page('deprecated: true\nsuperseded_by: "[[runbook]]"\n'));
+    assert.ok(issues().some((s) => s.includes("superseded_by missing")), JSON.stringify(issues()));
+
+    // A project path picks the right folder when two of its notes share a name.
+    mkdirSync(join(vault, "20-Projects", "old", "wiki", "decisions"), { recursive: true });
+    writeFileSync(join(vault, "20-Projects", "old", "wiki", "decisions", "runbook.md"), page(""));
+    writeFileSync(oldNote, page('deprecated: true\nsuperseded_by: "[[wiki/decisions/runbook]]"\n'));
+    assert.deepEqual(issues(), []);
+    // A path outside the Vault never resolves.
+    writeFileSync(oldNote, page('deprecated: true\nsuperseded_by: "[[20-Projects/../../outside]]"\n'));
+    assert.ok(issues().some((s) => s.includes("superseded_by missing")), JSON.stringify(issues()));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("checkVault counts inbox/archive/, warns on misplaced pending or bloated active inbox, and detects code drift", () => {
   const root = mkdtempSync(join(tmpdir(), "vault-drift-test-"));
   try {
