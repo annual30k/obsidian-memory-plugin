@@ -21,7 +21,8 @@
  * Before digesting, it collects the final turn of idle conversations from hosts without an end-of-turn hook
  * (Antigravity transcripts registered by its hook). What a session concluded is extracted by a model through
  * a host CLI on this machine (Codex, else Hermes; OBSIDIAN_MEMORY_DIGEST_EXTRACTOR = auto | codex | hermes |
- * off). Without one ("off", or none installed) it picks turns by conclusion words and the local Laya score.
+ * off). A second pass then rejects by default what the model proposed; `omem screen` chooses its model.
+ * Without a CLI ("off", or none installed) it picks turns by conclusion words and the local Laya score.
  * Uses the local Laya service when it runs (related notes, near-duplicate checks; the scores and topic
  * grouping of the keyword selection); works without it.
  */
@@ -33,6 +34,7 @@ import { fileURLToPath } from "node:url";
 import { memoryJudgeFromEnv } from "../lib/config.js";
 import { createMemoryRouter } from "../lib/memory-router/router.js";
 import { resolveExtractor, extractSession, EXTRACTORS } from "../lib/memory-router/llm-extract.js";
+import { resolveScreener, readScreenSetting } from "../lib/memory-router/screen.js";
 import {
   runDigest, acquireDigestLock, claimWaiter, releaseWaiter, nextDigestDelay, DIGEST_IDLE_MS,
   listHeld, fileHeld, discardHeld, digestStats
@@ -140,7 +142,9 @@ export function digestExtractor(env = process.env, resolve = resolveExtractor) {
   const label = () => (extractor.model ? `${extractor.name}/${extractor.model}` : extractor.name);
   const extract = async (session) => ({ ...(await extractSession(session, extractor.run)), extractor: label() });
   // A pause after failures is tied to this setup: another extractor, model or Codex config resumes at once.
-  extract.key = extractorKey(extractor, env);
+  extract.key = `${extractorKey(extractor, env)}|${readScreenSetting(env).value}`;
+  // The screening pass uses the same runner unless another model is chosen (omem screen).
+  extract.runner = { get name() { return extractor.name; }, get model() { return extractor.model; }, run: (prompt, opts) => extractor.run(prompt, opts) };
   return extract;
 }
 
@@ -155,6 +159,7 @@ async function digestWithLock(args) {
     // Background work may wait for the model; a user's turn never does.
     if (router) await router.ensureModelReady({ waitMs: MODEL_WAIT_MS });
     const extract = digestExtractor();
+    const screen = extract ? resolveScreener({ extractor: extract.runner }) : null;
     return await runDigest({
       force: args.force,
       dryRun: args.dryRun,
@@ -162,6 +167,7 @@ async function digestWithLock(args) {
       readySessions,
       heartbeat: release.touch,
       ...(extract ? { extract } : {}),
+      ...(screen ? { screen } : {}),
       score: router ? (text) => router.captureScoreFor(text) : null,
       embed: router ? (texts, kind) => router.embedTexts(texts, kind) : null
     });
@@ -182,6 +188,7 @@ function firstLine(text, max = 90) {
 function printSummary(summary, args, out) {
   out.write(`Sessions digested: ${summary.processed}${args.dryRun ? " (dry run, nothing written)" : ""}\n`);
   for (const w of summary.written) out.write(`  + ${w.path} (${KIND_LABEL[w.kind] ?? w.kind})\n`);
+  for (const m of summary.merged ?? []) out.write(`  ~ ${m.path} (added to a waiting candidate)\n`);
   if (summary.held.length) out.write(`  held (project unresolved or another project's, waiting for your decision): ${summary.held.map((h) => h.id).join(", ")}; see: omem digest --held\n`);
   const reasons = {};
   for (const s of summary.skipped) if (s.reason !== "held_no_project" && s.reason !== "held_other_project") reasons[s.reason] = (reasons[s.reason] ?? 0) + 1;

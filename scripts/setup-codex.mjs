@@ -2,6 +2,7 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFile
 import { dirname, resolve } from "node:path";
 import { homedir } from "node:os";
 import { createInterface } from "node:readline/promises";
+import { offerScreenChoice } from "../lib/memory-router/screen.js";
 import { fileURLToPath } from "node:url";
 import { HOST_HOOK_TIMEOUT_SECONDS } from "../lib/config.js";
 import {
@@ -221,6 +222,7 @@ export async function runSetup(args, { input = process.stdin, output = process.s
     linkOmem(output);
     const templates = templateNotice(vaultPath);
     if (templates) output.write(`${templates}\n`);
+    await offerScreenChoice({ output, ...(input.isTTY && !options.confirm ? { ask: (question) => prompt.question(question) } : {}) });
     if (!options.configureHooks) {
       output.write('One more step: in the Codex app open Plugins > Obsidian Memory and choose "Trust all" under Hooks (or run /hooks in the Codex CLI). Until then Codex gets no memory hints and nothing is captured at the end of a turn.\n');
     }
