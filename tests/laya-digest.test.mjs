@@ -9,6 +9,7 @@ import { Readable } from "node:stream";
 import { enqueueCapture, readQueueFile, listQueue, sessionIdFor, QUEUE_REPLY_MIN_CHARS } from "../lib/memory-router/capture-queue.js";
 import { runDigest, selectSessionFindings, maybeScheduleDigest, acquireDigestLock, renderCandidate, candidateTemplate, waiterAlive, claimWaiter, releaseWaiter, takeStagedSinceNotice, digestStats, wikiUpdatedSince, extractBackoff, EXTRACT_BACKOFF_START_MS } from "../lib/memory-router/digest.js";
 import { buildLayaActionNotice, buildGuidance } from "../lib/prompt.js";
+import { buildExtractionPrompt, buildMergePrompt, withSchemaInstructions } from "../lib/memory-router/llm-extract.js";
 import { enrichDecision, enqueueTurnEnd } from "../lib/memory-router/turn-context.js";
 import { decideStop } from "../scripts/codex-stop-hook.mjs";
 import { previousExchange } from "../scripts/antigravity-hook.mjs";
@@ -777,4 +778,28 @@ test("after a failed extraction the run stops and extraction pauses, doubling; a
   assert.equal(listQueue(v.queueDir).length, 0);
   assert.equal(extractBackoff({ stateDir: v.stateDir, key: "codex|other", now: t0 }), null);
   assert.equal(fs.existsSync(path.join(v.stateDir, "extract-backoff.json")), false);
+});
+
+// ---------------------------------------------------------------- the digest never digests itself
+
+test("the extractor's own prompts and Hermes scheduled jobs are not turns, whether new or already queued", async () => {
+  const v = setup();
+  const session = { host: "hermes", projectId: PID, turns: [{ ts: "2026-12-13T00:00:00Z", prompt: "以后都用 sass", reply: REPLY() }] };
+  const own = [
+    buildExtractionPrompt(session),
+    withSchemaInstructions(buildExtractionPrompt(session)),
+    withSchemaInstructions(buildMergePrompt(session, [])),
+    "[IMPORTANT: You are running as a scheduled cron job. DELIVERY: Your final response will be automatically delivered to the user]\n\n执行『工作日报』"
+  ];
+  for (const prompt of own) assert.equal(enqueueCapture("turn", { prompt, reply: REPLY() }, turn(v), { queueDir: v.queueDir }), null, prompt.slice(0, 60));
+  assert.ok(enqueueCapture("turn", { prompt: "为什么 You review a finished chat session 会被记下来", reply: REPLY() }, turn(v), { queueDir: v.queueDir }), "quoting it is still the user's turn");
+
+  const stale = setup();
+  fs.mkdirSync(stale.queueDir, { recursive: true });
+  const id = sessionIdFor("hermes", "sess-1");
+  fs.writeFileSync(path.join(stale.queueDir, `${id}.jsonl`), own.map((prompt) => JSON.stringify({ t: "turn", ts: "2026-12-13T00:00:00Z", host: "hermes", session: id, vaultPath: stale.root, cwd: stale.project, prompt, reply: REPLY() })).join("\n") + "\n");
+  let calls = 0;
+  await runDigest({ queueDir: stale.queueDir, stateDir: stale.stateDir, force: true, extract: async () => { calls++; return { items: [], calls: 1 }; } });
+  assert.equal(calls, 0, "no model call for them");
+  assert.deepEqual(listQueue(stale.queueDir), [], "and they leave the queue");
 });

@@ -2,6 +2,7 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, symlinkSy
 import { dirname, resolve } from "node:path";
 import { homedir } from "node:os";
 import { createInterface } from "node:readline/promises";
+import { offerScreenChoice } from "../lib/memory-router/screen.js";
 import { fileURLToPath } from "node:url";
 import { HOST_HOOK_TIMEOUT_SECONDS } from "../lib/config.js";
 import {
@@ -247,6 +248,7 @@ export async function runSetup(args, { input = process.stdin, output = process.s
     linkOmem(output);
     const templates = templateNotice(vaultPath);
     if (templates) output.write(`${templates}\n`);
+    await offerScreenChoice({ output, ...(input.isTTY && !options.confirm ? { ask: (question) => prompt.question(question) } : {}) });
   } finally {
     prompt.close();
   }

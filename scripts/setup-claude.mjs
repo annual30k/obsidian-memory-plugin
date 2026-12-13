@@ -9,6 +9,7 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFile
 import { dirname, resolve } from "node:path";
 import { homedir } from "node:os";
 import { createInterface } from "node:readline/promises";
+import { offerScreenChoice } from "../lib/memory-router/screen.js";
 import { fileURLToPath } from "node:url";
 import { assertSafePath, updateContentWithBlock, validateVaultPath } from "../lib/managed-block.js";
 import { linkOmem } from "../lib/cli-link.js";
@@ -100,6 +101,7 @@ export async function runSetup(args, { input = process.stdin, output = process.s
     linkOmem(output);
     const templates = templateNotice(vaultPath);
     if (templates) output.write(`${templates}\n`);
+    await offerScreenChoice({ output, ...(input.isTTY && !options.confirm ? { ask: (question) => prompt.question(question) } : {}) });
     output.write(`If the plugin is not installed in Claude Code yet, run:\n  ${CLAUDE_INSTALL_COMMANDS.join("\n  ")}\nThen start a new Claude Code session.\n`);
   } finally {
     prompt.close();

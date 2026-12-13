@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
+import { offerScreenChoice } from "../lib/memory-router/screen.js";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseConfigs } from "../lib/config.js";
@@ -156,6 +157,7 @@ export async function runSetup(args, { input = process.stdin, output = process.s
     linkOmem(output);
     const templates = templateNotice(vaultPath);
     if (templates) output.write(`${templates}\n`);
+    await offerScreenChoice({ output, ...(input.isTTY && !options.confirm ? { ask: (question) => prompt.question(question) } : {}) });
   } finally {
     prompt.close();
   }

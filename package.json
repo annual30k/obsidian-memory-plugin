@@ -86,6 +86,7 @@
     "templates:hashes": "node scripts/build-template-hashes.mjs",
     "omem:doctor": "node scripts/doctor.mjs",
     "omem:digest": "node scripts/memory-digest.mjs",
+    "omem:screen": "node scripts/screen-model.mjs",
     "version:set": "node scripts/set-version.mjs",
     "doctor": "node scripts/doctor.mjs",
     "prepack": "npm run check && npm run check:antigravity && npm run check:codex && npm run check:claude && npm test",

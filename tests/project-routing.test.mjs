@@ -370,8 +370,8 @@ test("a full inbox backlog takes only the user's decisions and rules, and says s
   enqueueCapture("turn", { prompt: HANDOFF("转述"), reply: `${REPLY}。` }, { host: "claude", sessionKey: "full", vaultPath: v.root, cwd: v.shopDir }, { queueDir: v.queueDir });
   const summary = await runDigest({ queueDir: v.queueDir, stateDir: v.stateDir, force: true, extract: async () => ({ items: [
     item(SHOP, "一条事实", { kind: "fact" }),
-    item(SHOP, "备份规则", { kind: "convention" }),
-    item(SHOP, "转述的决定", { kind: "decision", turn: 2 }),
+    item(SHOP, "备份规则", { kind: "convention", userQuote: "以后发版前都先备份" }),
+    item(SHOP, "转述的决定", { kind: "decision", turn: 2, userQuote: "转述的那句话内容" }),
     item(SHOP, "又一条事实", { kind: "fact" })
   ], calls: 1 }) });
   const titles = summary.written.map((w) => fs.readFileSync(path.join(v.root, w.path), "utf8").match(/^title: "(.*)"$/mu)[1]);
@@ -383,7 +383,8 @@ test("a full inbox backlog takes only the user's decisions and rules, and says s
   assert.equal(passesBacklog({ kind: "explicit" }), true);
   assert.equal(passesBacklog({ kind: "statement" }), true);
   assert.equal(passesBacklog({ kind: "turn" }), false);
-  assert.equal(passesBacklog({ kind: "extracted", type: "decision", prompt: HANDOFF("x") }), false);
+  assert.equal(passesBacklog({ kind: "extracted", type: "decision", prompt: "以后发版前都先备份" }), false, "a user turn alone does not show the user said it");
+  assert.equal(passesBacklog({ kind: "extracted", type: "decision", userQuote: "以后发版前都先备份" }), true);
 });
 
 test("the extractor is told which knowledge pages exist", async () => {
