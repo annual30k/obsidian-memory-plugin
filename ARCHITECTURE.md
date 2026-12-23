@@ -112,6 +112,7 @@ Laya 的 `capture` 判断（`obsidian-memory-laya-judge --capture`）在回合�
 | Codex | `.codex-plugin/plugin.json` + `hooks/hooks.json`（插件页 Hooks 一栏 Trust all 批准一次；根 `plugin.json` 不得声明 Agent Plugins `$schema`，否则 Codex 忽略钩子） | `UserPromptSubmit`，回合结束 `Stop` | `~/.codex/AGENTS.md` 受管区块 | 同一受管区块 | `codex plugin marketplace upgrade` + `codex plugin add` |
 | Antigravity | `plugin.json` + `hooks.json` | `PreInvocation` | `~/.gemini/GEMINI.md` 受管区块 | 同一受管区块 | 放入发布包到 `~/.gemini/config/plugins/` |
 | Hermes | `plugin.yaml` + `__init__.py` | `pre_llm_call` | 系统提示词区块 | `config.yaml` → `settings.vault_path` | `git clone` 到 `~/.hermes/plugins/obsidian-memory-plugin` + `hermes plugins enable`；更新用 `git pull`（`hermes plugins install` 会按 Agent Plugins 校验根 `plugin.json`，不支持） |
+| OpenCode 2 | `opencode/plugin.js`（加载文件由 setup 写到 `~/.config/opencode/plugins/`） | `context`（只查，不记录）；判断在 `scripts/opencode-hook.mjs` 子进程里 | 无；提示跟在当条用户消息后面 | `~/.config/opencode/obsidian-memory.json` | `npm run setup:opencode`（复制一份到 `~/.config/opencode/obsidian-memory-plugin`） |
 
 `OBSIDIAN_MEMORY_VAULT` 环境变量可以覆盖以上任意一处。`package.json` 给 npm / OpenClaw 用，`.agents/plugins/marketplace.json` 是 Codex 的 marketplace 条目。版本号用 `npm run version:set -- X.Y.Z` 一次改齐，`tests/manifests.test.mjs` 在不一致时失败。
 

@@ -22,6 +22,7 @@ import { autoSyncDisabled, readSyncStatus } from "../lib/vault-sync/auto.js";
 import { layaHome } from "../lib/memory-router/paths.js";
 import { resolveExtractor, EXTRACTORS } from "../lib/memory-router/llm-extract.js";
 import { binDir } from "../lib/cli-link.js";
+import { openCodeConfigDir, OPENCODE_LOADER, OPENCODE_PACKAGE_DIR, parseSettings, settingsFile } from "../lib/opencode-settings.js";
 
 const PLUGIN_ID = "obsidian-memory-plugin";
 
@@ -147,6 +148,24 @@ export function claudeCodeHost({ home = os.homedir(), env = process.env } = {}) 
   };
 }
 
+/** OpenCode 2: a loader in ~/.config/opencode/plugins, a copy of this package beside it, settings in obsidian-memory.json. */
+export function openCodeHost({ home = os.homedir(), env = process.env } = {}) {
+  const dir = openCodeConfigDir({ env, home });
+  const loader = readText(path.join(dir, "plugins", OPENCODE_LOADER));
+  const file = settingsFile({ env, home });
+  const raw = readJson(file);
+  const { vaultPath } = parseSettings(raw);
+  const node = /^const node = (".*");$/mu.exec(loader ?? "")?.[1];
+  return {
+    host: "OpenCode",
+    enabled: loader !== null,
+    vaults: vaultPath ? [{ where: file, path: vaultPath }] : [],
+    install: installInfo(path.join(dir, OPENCODE_PACKAGE_DIR), versionFromJson("package.json")),
+    settingsBroken: loader !== null && fs.existsSync(file) && raw === null,
+    nodeMissing: node ? !fs.existsSync(JSON.parse(node)) : false
+  };
+}
+
 /** Collect the report. `home`/`env` are injectable for tests. */
 export function collect({ home = os.homedir(), env = process.env, packageVersion = null } = {}) {
   const hosts = [];
@@ -210,6 +229,8 @@ export function collect({ home = os.homedir(), env = process.env, packageVersion
   hosts.push({ host: "Hermes", enabled: hs.enabled, vaults: hs.vaultPath ? [{ where: path.join(hermesHome, "config.yaml"), path: hs.vaultPath }] : [],
     install: installInfo(path.join(hermesHome, "plugins", PLUGIN_ID), versionFromYaml) });
 
+  hosts.push(openCodeHost({ home, env }));
+
   const envVault = env.OBSIDIAN_MEMORY_VAULT?.trim() || null;
 
   // Laya
@@ -242,6 +263,11 @@ export function collect({ home = os.homedir(), env = process.env, packageVersion
       issues.push(`${h.host}: installed ${h.install.version}, this package is ${packageVersion}`);
     }
     if (h.enabled && h.vaults.length === 0 && !envVault) issues.push(`${h.host}: enabled but no Vault path configured`);
+    if (h.host === "OpenCode" && h.enabled) {
+      if (!h.install.installed) issues.push("OpenCode: the loader is there but the plugin copy is missing, so no hints appear; run setup-opencode again");
+      if (h.settingsBroken) issues.push("OpenCode: obsidian-memory.json is not valid JSON, so no hints appear; fix it or delete it and run setup-opencode again");
+      if (h.nodeMissing) issues.push("OpenCode: the Node.js recorded at setup is gone; hints use the node on PATH, run setup-opencode again");
+    }
     if (h.host === "Codex" && h.enabled && h.hooks) {
       const missing = h.hooks.filter((x) => !x.inPlugin && !x.inUser).map((x) => x.event);
       const pending = h.hooks.filter((x) => (x.inPlugin || x.inUser) && !x.trusted).map((x) => x.event);
