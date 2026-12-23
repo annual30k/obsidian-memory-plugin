@@ -669,7 +669,7 @@ npm run laya:uninstall
 - **后台冷启动**（`coldStart: "background"`，默认）：模型已空闲卸载时，本轮不再等待数秒加载，而是调用 `POST /warmup` 让服务在后台加载，本轮按常驻工作流处理（trace 原因 `model_warming`），下一轮即可正常判断。需要阻塞等待旧行为时设 `coldStart: "wait"`；strict 模式始终等待。旧版服务没有 `/warmup` 时自动退回等待。
 - 冷启动超时 `coldStartTimeout` 默认 7500 ms（仅 `coldStart: "wait"` 或 strict 模式使用；与 Node 启动、健康检查合计仍低于 10 秒宿主 Hook 超时）。
 - 未配置 `projectId` 时不再向模型发送 `project_context`（此前 OpenClaw 会发送 `null`，被服务端转成字符串 `"None"` 输入模型，导致同一提示在不同宿主上判定不一致）。
-- Laya 服务默认在 **15 分钟无推理请求后卸载内存中的模型**，服务进程继续运行；下一次 `/judge/recall` 会按需重新加载模型。可用 `laya start --idle-unload-seconds 0` 关闭空闲卸载，或传入秒数调整阈值。
+- Laya 服务默认在 **15 分钟无推理请求后卸载内存中的模型**，服务进程继续运行；下一次 `/judge/recall` 会按需重新加载模型。可用 `laya start --idle-unload-seconds 0` 关闭空闲卸载，或传入秒数调整阈值。Apple Silicon 上 MLX 的显存缓存上限为 256 MB（MLX 默认几乎不设上限，两次空闲卸载之间服务会涨到数 GB，被换到磁盘后判断就会超时）。
 - 仅当此前健康的 Laya 服务进程**异常退出**时，`auto` 模式会在当前回合 fail-open 后后台尝试重启；不会在首次使用、未安装或未配置服务时自动安装/启动。
 - `laya stop` 会记录显式停止标记并保持服务停止；后续手动执行 `laya start` 会清除此标记并恢复异常退出自动重启。后台恢复采用跨进程锁和节流，Windows 使用同一 Node 启动路径，不经过 shell。
 - 支持独立命令行工具直接测试（兼容 PowerShell 与 POSIX 标准管道）：

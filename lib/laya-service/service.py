@@ -566,6 +566,22 @@ class LazyModelBackend(BaseBackend):
             return True
 
 
+# MLX keeps freed GPU buffers for reuse, by default up to about the size of the machine's memory. Every text
+# length needs other buffer sizes, so between two idle unloads the cache only grows (measured: 2.5 GB after
+# 42 judgements, 7.3 GB in all within a working evening on a 16 GB Mac, for 1.1 GB of weights). macOS then
+# swaps the weights out and the next judgement misses the hosts' 1 s budget.
+MLX_CACHE_LIMIT_BYTES = 256 * 1024 * 1024
+
+
+def limit_mlx_cache() -> None:
+    """Bound MLX's process-wide buffer cache; called before either model is loaded."""
+    try:
+        import mlx.core as mx
+        mx.set_cache_limit(MLX_CACHE_LIMIT_BYTES)
+    except Exception:
+        pass
+
+
 class MlxBackend(LazyModelBackend):
     def __init__(self, model_name: str = "aac6fef/laya-multilingual-mlx", idle_unload_seconds: int = 900):
         super().__init__(model_name, idle_unload_seconds)
@@ -573,6 +589,7 @@ class MlxBackend(LazyModelBackend):
 
     def load_agent(self) -> Any:
         import laya_mlx
+        limit_mlx_cache()
         return laya_mlx.load(self.model_name)
 
     def make_embed(self, agent: Any) -> Any:
@@ -764,6 +781,7 @@ class MlxEmbedder(BaseEmbedder):
     def _load(self) -> None:
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         from bert_embed import SentenceEncoder
+        limit_mlx_cache()
         self.encoder = SentenceEncoder(self.model_name, max_length=EMBED_MAX_LENGTH)
 
     def _unload(self) -> None:
