@@ -124,6 +124,17 @@ test("asking whether something was recorded before is an explicit recall", async
   assert.equal(evaluateFastPath("记录一下这个坑").reason === "explicit_recall_intent", false);
 });
 
+test("asking how, why or what was decided before is an explicit recall, without Laya", () => {
+  for (const text of ["我们之前关于发布流程是怎么决定的？", "发布流程之前是怎么定的", "之前为什么决定用 e5", "为什么之前选了自建的同步", "上次决定了什么", "以前端口如何约定的"]) {
+    assert.equal(evaluateFastPath(text).reason, "explicit_recall_intent", text);
+  }
+  // Same words, but about code, or the past and the question are in different sentences.
+  for (const text of ["以前的 token 是怎么定义的", "之前的按钮怎么定位到右上角", "上次选中的文件怎么取消", "之前的定时任务怎么停", "过去 7 天的数据怎么统计", "先还原到之前。这个颜色怎么选的", "帮我决定用哪个库"]) {
+    assert.equal(evaluateFastPath(text).reason, "needs_judgment", text);
+  }
+  assert.equal(evaluateFastPath("记住：之前是怎么定的就怎么做").reason, "explicit_remember_intent", "a save request still wins");
+});
+
 test("a login 'remember me / remember password' feature request is not a remember-this request", () => {
   for (const text of ["增加一个记住密码的", "登录页加个记住我", "勾选记住我", "记住账号功能坏了", "Add a remember me checkbox"]) {
     assert.equal(evaluateFastPath(text).reason, "needs_judgment", text);
