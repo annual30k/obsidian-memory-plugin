@@ -286,6 +286,21 @@ npm run setup:claude -- --vault "/absolute/path/to/My Vault" --yes
 
 Claude Code 自带的 auto-memory（`~/.claude/projects/<项目>/memory/`）只在 Claude Code 里可见。需要在各个宿主之间共享的项目状态和决定，应当写进 Vault。
 
+## OpenCode 接入
+
+支持 OpenCode 2（在 2.5.1 上测试）。目前**只做查记忆**：你提到以前的事时，给模型加一句提示，让它用 `omem search` 查；不自动记录，也不写 Vault。
+
+```sh
+npm run setup:opencode -- --vault "/absolute/path/to/My Vault" --yes
+npm run setup:opencode -- --uninstall
+```
+
+- 安装内容：`~/.config/opencode/obsidian-memory-plugin`（本包的副本）、`plugins/obsidian-memory.js`（加载文件）、`obsidian-memory.json`（设置）。重启 OpenCode 后生效，对这个用户的所有 OpenCode 会话有效。更新插件后重新运行一次。
+- 提示跟在你的消息后面，之后每次请求都原样保留，所以不影响模型的提示缓存；界面上看不到。
+- 判断在单独的 Node 进程里做，最多等 4 秒；出错或超时就不加提示，对话照常。`strict` 模式在 OpenCode 里同样放行。
+- 其他 agent 发来的消息、子 agent、没有工具的会话都不加提示。脚本里运行 OpenCode 又不想要提示时，设环境变量 `OBSIDIAN_MEMORY_HINTS=off`。
+- 某个项目的记忆只允许给部分模型看时：`--project-models "<projectId>=deepseek,qwen"`（按模型名开头匹配，可写多次）。其他模型不会收到这个项目的提示。这只管提示，不是访问控制：模型自己仍能读本机文件。
+
 ## Hermes 接入
 
 本包现在包含 Hermes 原生插件。它注册一个**缓存安全、每个新会话仅生成一次**的系统提示词区块，
