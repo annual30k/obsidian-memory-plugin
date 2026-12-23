@@ -624,6 +624,41 @@ print("lazy-load / idle-unload / reload lifecycle passed")
   assert.match(result.stdout, /lazy-load \/ idle-unload \/ reload lifecycle passed/);
 });
 
+test("both MLX models cap the buffer cache before their weights load", () => {
+  const script = String.raw`
+import importlib.util, sys, types
+
+calls = []
+core = types.ModuleType("mlx.core")
+core.set_cache_limit = lambda n: calls.append(("limit", n))
+mlx = types.ModuleType("mlx")
+mlx.core = core
+sys.modules["mlx"] = mlx
+sys.modules["mlx.core"] = core
+sys.modules["laya_mlx"] = types.SimpleNamespace(load=lambda name: calls.append(("judge",)) or object())
+sys.modules["bert_embed"] = types.SimpleNamespace(SentenceEncoder=lambda name, max_length: calls.append(("embedder",)) or object())
+
+spec = importlib.util.spec_from_file_location("service_under_test", sys.argv[1])
+service = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(service)
+cap = service.MLX_CACHE_LIMIT_BYTES
+assert 0 < cap <= 512 * 1024 * 1024, cap
+service.MlxBackend("fake-model").load_agent()
+assert calls == [("limit", cap), ("judge",)], calls
+calls.clear()
+service.MlxEmbedder("fake-embed")._load()
+assert calls == [("limit", cap), ("embedder",)], calls
+
+# An MLX without the call must not stop the model from loading.
+del core.set_cache_limit
+calls.clear()
+service.MlxBackend("fake-model").load_agent()
+assert calls == [("judge",)], calls
+`;
+  const result = spawnSync(python.command, [...python.args, "-c", script, SERVICE_PY], { encoding: "utf8", windowsHide: true });
+  assert.equal(result.status, 0, result.stderr);
+});
+
 test("running service reports unloaded after idle and reloads on the next inference request", async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "laya-idle-unload-test-"));
   const serviceFile = path.join(tmpDir, "service.json");
