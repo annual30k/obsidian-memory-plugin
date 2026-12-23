@@ -37,23 +37,23 @@ projects:
 test("parseProjectsYaml keeps non-ASCII project ids and their roots apart", () => {
   const yaml = `
 projects:
-  - id: broken-bowl-casual-07ced7a2
+  - id: demo-shop-lite-7a8b9c0d
     roots:
-      - "/Users/me/碎了个碗/broken-bowl-casual"
+      - "/Users/me/示例商店/demo-shop-lite"
     scope: private
-  - id: 下班了-1485a4ab
+  - id: 示例乙-6f7a8b9c
     roots:
-      - "/Users/me/下班了"
+      - "/Users/me/示例乙"
     scope: private
-  - id: "集团信创OA-c9a48417"
+  - id: "示例项目-5e6f7a8b"
     roots:
-      - "/Users/me/公司/集团信创OA"
+      - "/Users/me/公司/示例项目"
     scope: private
 `;
   const parsed = parseProjectsYaml(yaml);
-  assert.deepEqual(parsed.map((p) => p.id), ["broken-bowl-casual-07ced7a2", "下班了-1485a4ab", "集团信创OA-c9a48417"]);
+  assert.deepEqual(parsed.map((p) => p.id), ["demo-shop-lite-7a8b9c0d", "示例乙-6f7a8b9c", "示例项目-5e6f7a8b"]);
   assert.deepEqual(parsed.map((p) => p.roots.length), [1, 1, 1]);
-  assert.deepEqual(parsed[2].roots, ["/Users/me/公司/集团信创OA"]);
+  assert.deepEqual(parsed[2].roots, ["/Users/me/公司/示例项目"]);
 });
 
 test("extractVaultFromRuleFile parses managed marker line", () => {

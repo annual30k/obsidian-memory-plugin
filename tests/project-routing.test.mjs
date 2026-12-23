@@ -198,9 +198,9 @@ test("extraction prompt: roster, hub wording and the project field", () => {
     { kind: "fact", scope: "project", project: SHOP, title: "a", statement: "s1", evidence: "e", turn: 1 },
     { kind: "fact", scope: "project", project: "unknown", title: "b", statement: "s2", evidence: "e", turn: 1 },
     { kind: "fact", scope: "project", title: "c", statement: "s3", evidence: "e", turn: 1 },
-    { kind: "fact", scope: "project", project: "集团信创OA-c9a48417", title: "d", statement: "s4", evidence: "e", turn: 1 }
+    { kind: "fact", scope: "project", project: "示例项目-5e6f7a8b", title: "d", statement: "s4", evidence: "e", turn: 1 }
   ] }), { turnCount: 1 });
-  assert.deepEqual(parsed.items.map((i) => i.project), [SHOP, null, null, "集团信创OA-c9a48417"]);
+  assert.deepEqual(parsed.items.map((i) => i.project), [SHOP, null, null, "示例项目-5e6f7a8b"]);
 });
 
 test("recall in a hub uses the one project the prompt names, else the hub's home", () => {
@@ -242,18 +242,18 @@ test("Orca's injected notes are not the owner's words; its scheduled runs are no
 });
 
 test("aliases, code folders and repositories name a project; a name nested in another's does not count", () => {
-  const projects = parseProjectsYaml("projects:\n  - id: bowl-11111111\n    roots:\n      - /x/broken-bowl\n    aliases:\n      - 旧碗\n  - id: casual-22222222\n    roots:\n      - /x/broken-bowl-casual\n    aliases: [碎了个碗, Relay]\n");
-  assert.deepEqual(projects[1].aliases, ["碎了个碗", "Relay"]);
+  const projects = parseProjectsYaml("projects:\n  - id: bowl-11111111\n    roots:\n      - /x/demo-shop\n    aliases:\n      - 旧碗\n  - id: casual-22222222\n    roots:\n      - /x/demo-shop-lite\n    aliases: [示例商店, Relay]\n");
+  assert.deepEqual(projects[1].aliases, ["示例商店", "Relay"]);
   const roster = projectRoster(projects);
-  assert.deepEqual(roster[1].names, ["碎了个碗", "Relay", "broken-bowl-casual"]);
-  assert.deepEqual(rosterMentions(roster, "碎了个碗的云函数"), ["casual-22222222"]);
+  assert.deepEqual(roster[1].names, ["示例商店", "Relay", "demo-shop-lite"]);
+  assert.deepEqual(rosterMentions(roster, "示例商店的云函数"), ["casual-22222222"]);
   assert.deepEqual(rosterMentions(roster, "relay 发布"), ["casual-22222222"], "case and spacing ignored");
-  assert.deepEqual(rosterMentions(roster, "broken-bowl-casual 仓库"), ["casual-22222222"]);
-  assert.deepEqual(rosterMentions(roster, "broken-bowl 仓库"), ["bowl-11111111"]);
-  assert.deepEqual(rosterMentions(roster, "旧碗和碎了个碗"), ["bowl-11111111", "casual-22222222"]);
-  assert.deepEqual(rosterMentions(roster, "碎了个碗", "casual-22222222"), [], "the current project is not a mention");
-  const merged = parseProjectsYaml(mergeProjects("projects:\n  - id: casual-22222222\n    roots:\n      - /x\n", "projects:\n  - id: casual-22222222\n    roots:\n      - /x\n    aliases:\n      - 碎了个碗\n").text);
-  assert.deepEqual(merged[0].aliases, ["碎了个碗"]);
+  assert.deepEqual(rosterMentions(roster, "demo-shop-lite 仓库"), ["casual-22222222"]);
+  assert.deepEqual(rosterMentions(roster, "demo-shop 仓库"), ["bowl-11111111"]);
+  assert.deepEqual(rosterMentions(roster, "旧碗和示例商店"), ["bowl-11111111", "casual-22222222"]);
+  assert.deepEqual(rosterMentions(roster, "示例商店", "casual-22222222"), [], "the current project is not a mention");
+  const merged = parseProjectsYaml(mergeProjects("projects:\n  - id: casual-22222222\n    roots:\n      - /x\n", "projects:\n  - id: casual-22222222\n    roots:\n      - /x\n    aliases:\n      - 示例商店\n").text);
+  assert.deepEqual(merged[0].aliases, ["示例商店"]);
 });
 
 test("recall in a hub finds the project by its alias", () => {

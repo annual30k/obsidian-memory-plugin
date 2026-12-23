@@ -592,7 +592,7 @@ test("with an extractor the model's items become candidates; statements and Laya
   const extract = async (session) => {
     seen.push(session);
     return { extractor: "codex/test-model", calls: 1, items: [
-      { kind: "convention", scope: "project", title: "npm 发布由用户执行", statement: "ClawConnect 的 npm publish 由用户执行，代理只打包和验证。", evidence: "以后 npm 发布我自己来", turn: 1 },
+      { kind: "convention", scope: "project", title: "npm 发布由用户执行", statement: "DemoChat 的 npm publish 由用户执行，代理只打包和验证。", evidence: "以后 npm 发布我自己来", turn: 1 },
       { kind: "preference", scope: "global", title: "回复用中文", statement: "用户希望所有回复都用中文。", evidence: "用中文", turn: 1 }
     ] };
   };

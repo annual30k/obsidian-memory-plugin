@@ -145,7 +145,7 @@ test("'do you remember' and asking whether something was recorded are recall; ea
 
 test("isGenericQuestion flags general knowledge, writing and assistant questions but not questions about our work", async () => {
   const { isGenericQuestion } = await import("../lib/memory-router/fast-path.js");
-  for (const text of ["Node 里 existsSync 和 lstatSync 有什么区别", "Python sqlite3 的事务默认是自动提交吗", "What is a git tag vs a GitHub release?", "How do I parse ISO dates?", "写一篇关于灯塔历史的短文", "用 200 字介绍一下茶叶的历史", "你现在的版本是什么", "你可以生成图片吗", "看看明天厦门天气如何"]) {
+  for (const text of ["Node 里 existsSync 和 lstatSync 有什么区别", "Python sqlite3 的事务默认是自动提交吗", "What is a git tag vs a GitHub release?", "How do I parse ISO dates?", "写一篇关于风车历史的短文", "用 200 字介绍一下茶叶的历史", "你现在的版本是什么", "你可以生成图片吗", "看看明天北京天气如何"]) {
     assert.equal(isGenericQuestion(text), true, text);
   }
   for (const text of ["我们这个项目里时间统一用什么时区存", "Remind me how we handle broken symlinks", "wx 的 tag 什么时候打", "给 README 加一段安装说明，风格和其他章节保持一致", "What was the reason we dropped GraphQL?", "", null]) {
@@ -185,7 +185,7 @@ test("save requests win over recall rules, more phrasings are caught, and questi
 });
 
 test("host-internal messages are skipped and never treated as the user's words", () => {
-  for (const text of ["__openclaw_memory_core_short_term_promotion_dream__", "[cron:e838772c cyber-health-nightly-review] 执行每日晚间复盘", "[OpenClaw cron wake]"]) {
+  for (const text of ["__openclaw_memory_core_short_term_promotion_dream__", "[cron:e838772c demo-agent-nightly-review] 执行每日晚间复盘", "[OpenClaw cron wake]"]) {
     assert.equal(evaluateFastPath(text).reason, "system_message", text);
   }
   assert.equal(evaluateFastPath("__init__.py 为什么没被导入").reason, "needs_judgment", "a dunder file name in a question is the user's words");
@@ -199,13 +199,13 @@ test("a save request is looked for only at the start and end of a long message; 
   assert.equal(evaluateFastPath("# Overview\n\nGenerate 0 to 3 hyperpersonalized suggestions for what this user can do with Codex").reason, "system_message");
 });
 
-// Shapes seen on real turns (2026-09): Codex ambient UI state and environment blocks, Hermes and ClawConnect suffixes.
+// Shapes seen on real turns (2026-09): Codex ambient UI state and environment blocks, Hermes and DemoChat suffixes.
 const AMBIENT = `<in-app-browser-context source="ambient-ui-state">
 This block is automatically supplied ambient UI state, not part of the user's request.
 # In app browser:
 - The user has the in-app browser open with tab "Docs".
 </in-app-browser-context>`;
-const HERMES_SUFFIX = `\n\n[Hermes runtime context]\nCurrent runtime: model=step-5-preview, provider=StepFun Step Plan.\nIf the user asks which model or provider is currently being used, answer from this runtime context.\n\n[ClawConnect mobile bridge] You are connected to a mobile chat client through ClawConnect. Only when the latest user request explicitly asks you to send a file, include its path.`;
+const HERMES_SUFFIX = `\n\n[Hermes runtime context]\nCurrent runtime: model=step-5-preview, provider=StepFun Step Plan.\nIf the user asks which model or provider is currently being used, answer from this runtime context.\n\n[DemoChat mobile bridge] You are connected to a mobile chat client through DemoChat. Only when the latest user request explicitly asks you to send a file, include its path.`;
 
 test("host-injected context is not the user's words", () => {
   assert.equal(stripHostContext(AMBIENT), "");
@@ -216,15 +216,15 @@ test("host-injected context is not the user's words", () => {
   assert.equal(stripHostContext("<environment_context>\n  <cwd>/p</cwd>\n</environment_context>\n<recommended_plugins>\n- Airtable\n</recommended_plugins>"), "");
   assert.equal(stripHostContext("# AGENTS.md instructions for /p\n\n<INSTRUCTIONS>\n1、Before starting …\n</INSTRUCTIONS>"), "");
   assert.equal(stripHostContext('<codex_internal_context source="goal">Continue working toward the goal</codex_internal_context>'), "");
-  assert.equal(stripHostContext("\n# Files mentioned by the user:\n\n## a.png: /tmp/a.png\n\n## My request:\n网关列表不能滚动了\n"), "网关列表不能滚动了");
+  assert.equal(stripHostContext("\n# Files mentioned by the user:\n\n## a.png: /tmp/a.png\n\n## My request:\n账单列表不能滚动了\n"), "账单列表不能滚动了");
   // The user's own markup and brackets stay.
   assert.equal(stripHostContext("把 <div class=\"context\">x</div> 改成 span"), "把 <div class=\"context\">x</div> 改成 span");
   assert.equal(stripHostContext("[TODO] 记住：发布前先跑 npm run check"), "[TODO] 记住：发布前先跑 npm run check");
   assert.equal(evaluateFastPath(`记住：发布前先跑 npm run check${HERMES_SUFFIX}`).reason, "explicit_remember_intent");
-  // ClawConnect's per-turn metadata (seen on a Hermes turn from the WeChat mini program, 2026-10-07).
-  const mobileTurn = "1+1等于几\n\n[ClawConnect mobile turn]\nsourceRunId: wx_1791390403690_4sh99nq9\nsessionKey: hermes:20260924_012233_9acd87\nUse [ClawConnect mobile turn] metadata only for ClawConnect file-transfer attribution and message identity. Do not mention it in the answer.";
+  // DemoChat's per-turn metadata (seen on a Hermes turn from the mobile client, 2026-10-07).
+  const mobileTurn = "1+1等于几\n\n[DemoChat mobile turn]\nsourceRunId: m_1\nsessionKey: hermes:s1\nUse [DemoChat mobile turn] metadata only for DemoChat file-transfer attribution and message identity. Do not mention it in the answer.";
   assert.equal(stripHostContext(mobileTurn), "1+1等于几");
-  assert.equal(stripHostContext(`你的回复怎么这么慢啊${HERMES_SUFFIX}\n\n[ClawConnect mobile turn]\nsourceRunId: wx_1\nsessionKey: main`), "你的回复怎么这么慢啊");
+  assert.equal(stripHostContext(`你的回复怎么这么慢啊${HERMES_SUFFIX}\n\n[DemoChat mobile turn]\nsourceRunId: wx_1\nsessionKey: main`), "你的回复怎么这么慢啊");
 });
 
 // Claude Code and the Claude desktop app (2026-12-10): <system-reminder> blocks before the user's words, a

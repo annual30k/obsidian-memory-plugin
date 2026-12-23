@@ -73,8 +73,8 @@ function note(dir, name, title, body = "Body text.") {
 function makeVault() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "om-sem-vault-"));
   fs.mkdirSync(path.join(root, "00-System"), { recursive: true });
-  fs.writeFileSync(path.join(root, "00-System", "projects.yaml"), "projects:\n  - id: plugin-1f6a88a6\n    roots:\n      - /work/plugin\n");
-  const wiki = path.join(root, "20-Projects", "plugin-1f6a88a6", "wiki");
+  fs.writeFileSync(path.join(root, "00-System", "projects.yaml"), "projects:\n  - id: plugin-2b3c4d5e\n    roots:\n      - /work/plugin\n");
+  const wiki = path.join(root, "20-Projects", "plugin-2b3c4d5e", "wiki");
   note(path.join(wiki, "pitfalls"), "symlink.md", "Installer breaks on dangling symlinks", "existsSync returns false for a dangling symlink; use lstatSync before linking.");
   note(path.join(wiki, "decisions"), "release.md", "Release process for the plugin", "Bump the version, pack, sign SHA256SUMS, upload.");
   note(path.join(wiki, "knowledge"), "vault-health.md", "Vault health inspection contract", "Checkpoints count as valid link targets.");
@@ -130,7 +130,7 @@ test("ensureVaultEmbeddings embeds only new or changed notes, in bounded batches
   assert.equal(Object.keys(loadEmbeddingCache(cachePath, { vaultPath: vault, model: "other" }).entries).length, 0);
 
   // Editing a note invalidates only that note; deleting one prunes its entry.
-  fs.writeFileSync(path.join(vault, "20-Projects", "plugin-1f6a88a6", "wiki", "pitfalls", "symlink.md"), "---\ntitle: \"Symlink note rewritten\"\n---\n\n# Symlink note rewritten\n\nNew body.\n");
+  fs.writeFileSync(path.join(vault, "20-Projects", "plugin-2b3c4d5e", "wiki", "pitfalls", "symlink.md"), "---\ntitle: \"Symlink note rewritten\"\n---\n\n# Symlink note rewritten\n\nNew body.\n");
   fs.rmSync(path.join(vault, "10-Global", "inbox", "prefs.md"));
   const index2 = buildVaultIndex(vault);
   assert.equal(pendingEmbeddings(index2, reloaded).length, 1);
@@ -145,13 +145,13 @@ test("matchVaultSemantic ranks by prominence over the candidate notes, not by ab
   const cache = loadEmbeddingCache(path.join(os.tmpdir(), "unused.json"), { vaultPath: vault, model: "toy" });
   await ensureVaultEmbeddings(index, cache, async (texts) => texts.map(toyEmbed), {});
 
-  const strong = matchVaultSemantic(index, cache, toyEmbed("the installer fails on a symlink"), { projectId: "plugin-1f6a88a6" });
+  const strong = matchVaultSemantic(index, cache, toyEmbed("the installer fails on a symlink"), { projectId: "plugin-2b3c4d5e" });
   assert.equal(strong.strength, "strong");
   assert.equal(strong.candidates, 6);
   assert.match(strong.hits[0].path, /symlink\.md$/u);
 
   // Equally similar to every note: nothing stands out.
-  const flat = matchVaultSemantic(index, cache, unit({ symlink: 1, release: 1, health: 1, hosts: 1, ordering: 1, language: 1 }), { projectId: "plugin-1f6a88a6" });
+  const flat = matchVaultSemantic(index, cache, unit({ symlink: 1, release: 1, health: 1, hosts: 1, ordering: 1, language: 1 }), { projectId: "plugin-2b3c4d5e" });
   assert.equal(flat.strength, "none");
   assert.deepEqual(flat.hits, []);
 
@@ -182,13 +182,13 @@ test("matchVaultSemantic: a resolved project never sees other projects' notes, a
   assert.ok(empty.hits.every((h) => h.projectId === "global"));
   assert.equal(empty.candidates, 1);
 
-  // plugin-1f6a88a6 has 6 candidates. Its one symlink note stands out within the scope, but symlinks are
+  // plugin-2b3c4d5e has 6 candidates. Its one symlink note stands out within the scope, but symlinks are
   // what the Vault is mostly about, so against the whole Vault nothing stands out.
-  const small = matchVaultSemantic(index, cache, toyEmbed("symlink"), { projectId: "plugin-1f6a88a6" });
+  const small = matchVaultSemantic(index, cache, toyEmbed("symlink"), { projectId: "plugin-2b3c4d5e" });
   assert.equal(small.candidates, 6);
   assert.equal(small.strength, "none");
   // A topic that is rare in the Vault still stands out in the small scope.
-  const rare = matchVaultSemantic(index, cache, toyEmbed("release"), { projectId: "plugin-1f6a88a6" });
+  const rare = matchVaultSemantic(index, cache, toyEmbed("release"), { projectId: "plugin-2b3c4d5e" });
   assert.equal(rare.strength, "strong");
   assert.match(rare.hits[0].path, /release\.md$/u);
 });
@@ -235,7 +235,7 @@ test("a strong semantic match turns a model skip into recall with the note paths
   let weakVec = null;
   for (let w = 0.5; w <= 0.7 && !weakVec; w += 0.002) {
     const candidate = unit({ symlink: w, release: 0.5, health: 0.5, hosts: 0.5, ordering: 0.5, language: 0.5 });
-    if (matchVaultSemantic(index, cache, candidate, { projectId: "plugin-1f6a88a6" }).strength === "weak") weakVec = candidate;
+    if (matchVaultSemantic(index, cache, candidate, { projectId: "plugin-2b3c4d5e" }).strength === "weak") weakVec = candidate;
   }
   assert.ok(weakVec, "a weak match must exist between none and strong");
   const w = enrichDecision(layaDecision(0.1, "skip", weakVec), "something about the installer", turn, {}, options);
@@ -425,7 +425,7 @@ test("a one-shot hook process that restores health from the cache still asks for
 
 test("multi-chunk semantic matching finds late sections of long manuals and excludes deprecated notes by default", async () => {
   const vault = makeVault();
-  const wiki = path.join(vault, "20-Projects", "plugin-1f6a88a6", "wiki");
+  const wiki = path.join(vault, "20-Projects", "plugin-2b3c4d5e", "wiki");
   const filler = "General setup overview without special module terms. ".repeat(14);
   note(path.join(wiki, "knowledge"), "long-handbook.md", "Comprehensive portal handbook", [
     "## Section 1 Overview",
@@ -445,7 +445,7 @@ test("multi-chunk semantic matching finds late sections of long manuals and excl
   const res = await ensureVaultEmbeddings(index, cache, async (texts) => texts.map(toyEmbed), { maxNotes: 32 });
   assert.equal(res.pending, 0);
 
-  const hit = matchVaultSemantic(index, cache, toyEmbed("ordering"), { projectId: "plugin-1f6a88a6" });
+  const hit = matchVaultSemantic(index, cache, toyEmbed("ordering"), { projectId: "plugin-2b3c4d5e" });
   assert.ok(hit.hits.some((h) => h.path.endsWith("long-handbook.md")), "late section chunk brings long-handbook into semantic hits");
   assert.ok(!hit.hits.some((h) => h.path.endsWith("retired-ordering.md")), "deprecated note is excluded by default");
 });

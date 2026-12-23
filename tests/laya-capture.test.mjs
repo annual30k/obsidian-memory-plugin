@@ -216,7 +216,7 @@ test("OpenClaw before_agent_finalize asks for one revision when an explicit requ
   assert.equal(await finalize.handler({ stopHookActive: false, sessionKey: "oc-1" }, { agentId: "main", sessionKey: "oc-1" }), undefined, "only once");
 });
 
-const LONG_CONCLUSION = "已修复并安装生效。根因是 OpenClaw 2.0 将历史消息身份放进 __openclaw，ClawConnect 没有转换成 Relay 的规范时间线，导致原生端发送的用户消息在到达小程序前就丢失。" +
+const LONG_CONCLUSION = "已修复并安装生效。根因是 OpenClaw 2.0 将历史消息身份放进 __openclaw，客户端没有转换成服务端的规范时间线，导致原生端发送的用户消息在到达网页版前就丢失。" +
   "规则改为：只有当前回合确实执行了 send-file 且拿到回执才显示已发送；模型文字不能冒充成功。以后 Hermes 不再通过关键词猜测发送意图。" + "补充说明。".repeat(30);
 const LONG_PLAIN = "已按你的要求调整了页面布局，按钮改成蓝色，间距加大，深色模式同步处理。验证通过：npm test 880/880，聊天审计 7/7。请在开发者工具重新编译查看效果。" + "其他细节。".repeat(60);
 
@@ -225,7 +225,7 @@ test("judgeTurnEndCapture fires on a long reply with conclusion words, at most o
   const options = ctx();
   const turn = { host: "codex", sessionKey: "te-1", vaultPath: vault, projectId: "app-12345678" };
   const at = (ms) => ({ host: "codex", sessionKey: "te-1", sessionStatePath: options.sessionStatePath, now: options.now + ms });
-  const newTurn = (ms, prompt = "为什么小程序收不到消息") => enrichDecision(layaDecision(0.2, "default"), prompt, turn, {}, { ...options, now: options.now + ms });
+  const newTurn = (ms, prompt = "为什么网页版收不到消息") => enrichDecision(layaDecision(0.2, "default"), prompt, turn, {}, { ...options, now: options.now + ms });
 
   // Turn 1: short and plain replies do not fire; a conclusion does, once; a changed reply in the same
   // turn (the continuation after the extra pass) does not fire again.

@@ -193,16 +193,16 @@ test("bind on a linked worktree records its main checkout, never the worktree pa
 test("projects.yaml edits only add list items and keep comments, quoting and other keys", () => {
   const text = [
     "# keep me", "projects:",
-    "  - id: a-1", "    roots:", "      - \"/Users/me/碎了个碗/a\"", "    scope: private", "    note: keep",
+    "  - id: a-1", "    roots:", "      - \"/Users/me/示例商店/a\"", "    scope: private", "    note: keep",
     "  - id: b-2", "    roots: []", "    scope: private"
   ].join("\n") + "\n";
-  let next = addToProjectList(text, "a-1", "roots", ["C:\\Users\\me\\a", "/Users/me/碎了个碗/a"]);
+  let next = addToProjectList(text, "a-1", "roots", ["C:\\Users\\me\\a", "/Users/me/示例商店/a"]);
   next = addToProjectList(next, "a-1", "remotes", ["github.com/me/a"]);
   next = addToProjectList(next, "b-2", "roots", ["/srv/b"]);
   assert.match(next, /^# keep me$/mu);
   assert.match(next, /    note: keep/u);
   const parsed = parseProjectsYaml(next);
-  assert.deepEqual(parsed[0].roots, ["/Users/me/碎了个碗/a", "C:\\Users\\me\\a"]);
+  assert.deepEqual(parsed[0].roots, ["/Users/me/示例商店/a", "C:\\Users\\me\\a"]);
   assert.deepEqual(parsed[0].remotes, ["github.com/me/a"]);
   assert.deepEqual(parsed[1].roots, ["/srv/b"]);
   assert.equal(addToProjectList(next, "a-1", "remotes", ["GITHUB.com/me/a"]), next, "remotes compare case-insensitively");
@@ -238,7 +238,7 @@ test("omem projects bind adds this machine's checkout; backfill-remotes records 
 // ---------------------------------------------------------------- archive
 
 test("tar.gz round-trips long non-ASCII names and is readable by a plain tar layout; encryption needs the passphrase", () => {
-  const long = `20-Projects/集团信创OA-c9a48417/wiki/${"很长的名字".repeat(20)}.md`;
+  const long = `20-Projects/示例项目-5e6f7a8b/wiki/${"很长的名字".repeat(20)}.md`;
   const gz = createTarGz([{ name: "a.md", data: Buffer.from("hi") }, { name: long, data: Buffer.from("长") }]);
   const { files, rejected } = readTarGz(gz);
   assert.deepEqual(files.map((f) => [f.name, f.data.toString()]), [["a.md", "hi"], [long, "长"]]);
@@ -255,7 +255,7 @@ test("unsafe member names, links and devices are rejected, never extracted", () 
   for (const n of ["../x", "a/../../b", "/etc/passwd", "C:/x", "a\\b", "CON", "a/nul.txt", "dir/x.", "a:b", "a//b"]) {
     assert.ok(unsafeEntryReason(n), n);
   }
-  assert.equal(unsafeEntryReason("20-Projects/下班了-1485a4ab/log.md"), null);
+  assert.equal(unsafeEntryReason("20-Projects/示例乙-6f7a8b9c/log.md"), null);
   // Hand-build a tar with a traversal name and a symlink: neither comes back as a file.
   const header = (name, type, size = 0, link = "") => {
     const h = Buffer.alloc(512);
@@ -589,27 +589,27 @@ test("omem dispatches the memory tools, points service commands to laya, and lin
 
 test("likely duplicates: same id stem, same code folder name, or same remote; import reports them", async () => {
   const { likelyDuplicates, projectStem, rootNames } = await import("../lib/vault-transfer/projects.js");
-  assert.equal(projectStem("PocketClaw-d65c3b67"), "pocketclaw");
-  assert.deepEqual(rootNames({ roots: ["E:\\Project\\PocketClaw", "/Users/me/openClaw/PocketClaw/"] }), ["pocketclaw"]);
+  assert.equal(projectStem("DemoApp-1a2b3c4d"), "demoapp");
+  assert.deepEqual(rootNames({ roots: ["E:\\Project\\DemoApp", "/Users/me/openClaw/DemoApp/"] }), ["demoapp"]);
   const projects = parseProjectsYaml([
     "projects:",
-    "  - id: pocketclaw-bfd30cc4", "    roots:", "      - E:/Project/PocketClaw", "    scope: private",
-    "  - id: PocketClaw-d65c3b67", "    roots:", "      - /Users/me/openClaw/PocketClaw", "    scope: private",
+    "  - id: demoapp-4d5e6f7a", "    roots:", "      - E:/Project/DemoApp", "    scope: private",
+    "  - id: DemoApp-1a2b3c4d", "    roots:", "      - /Users/me/openClaw/DemoApp", "    scope: private",
     "  - id: app-11111111", "    roots:", "      - /a/app-code", "    scope: private",
     "  - id: mobile-22222222", "    roots:", "      - D:/work/app-code", "    scope: private",
     "  - id: x-33333333", "    remotes: [github.com/me/x]", "  - id: y-44444444", "    remotes: [github.com/me/x]",
     "  - id: unrelated-55555555", "    roots: []"
   ].join("\n"));
   assert.deepEqual(likelyDuplicates(projects).map((d) => [d.a, d.b]), [
-    ["pocketclaw-bfd30cc4", "PocketClaw-d65c3b67"], ["app-11111111", "mobile-22222222"], ["x-33333333", "y-44444444"]
+    ["demoapp-4d5e6f7a", "DemoApp-1a2b3c4d"], ["app-11111111", "mobile-22222222"], ["x-33333333", "y-44444444"]
   ]);
 
   // Import into a Vault that already registered the same code under its own id.
   const base = tmp("om-dup-");
-  const mac = makeVault(path.join(base, "mac"), { projects: [{ id: "PocketClaw-d65c3b67", roots: ["/Users/me/openClaw/PocketClaw"] }] });
-  const win = makeVault(path.join(base, "win"), { projects: [{ id: "pocketclaw-bfd30cc4", roots: ["E:/Project/PocketClaw"] }] });
+  const mac = makeVault(path.join(base, "mac"), { projects: [{ id: "DemoApp-1a2b3c4d", roots: ["/Users/me/openClaw/DemoApp"] }] });
+  const win = makeVault(path.join(base, "win"), { projects: [{ id: "demoapp-4d5e6f7a", roots: ["E:/Project/DemoApp"] }] });
   const plan = planImport(buildExport(mac, { layaDir: path.join(base, "none") }).bundle, { targetVault: win, layaDir: path.join(base, "none") });
-  assert.deepEqual(plan.duplicates, [{ incoming: "PocketClaw-d65c3b67", local: "pocketclaw-bfd30cc4", reasons: ['same name "pocketclaw"'] }]);
+  assert.deepEqual(plan.duplicates, [{ incoming: "DemoApp-1a2b3c4d", local: "demoapp-4d5e6f7a", reasons: ['same name "demoapp"'] }]);
   fs.rmSync(base, { recursive: true, force: true });
 });
 
@@ -666,20 +666,20 @@ test("omem projects merge moves notes, merges logs, parks differing notes, rewri
 test("merging an empty project drops its seed files; bind suggests the merge when a directory is taken", async () => {
   const { planMerge, applyMerge } = await import("../lib/vault-transfer/project-merge.js");
   const base = tmp("om-merge-empty-");
-  const code = path.join(base, "PocketClaw");
+  const code = path.join(base, "DemoApp");
   fs.mkdirSync(code);
-  const v = makeVault(path.join(base, "v"), { projects: [{ id: "pocketclaw-bfd30cc4", roots: [code] }, { id: "PocketClaw-d65c3b67", roots: ["/Users/me/openClaw/PocketClaw"] }] });
+  const v = makeVault(path.join(base, "v"), { projects: [{ id: "demoapp-4d5e6f7a", roots: [code] }, { id: "DemoApp-1a2b3c4d", roots: ["/Users/me/openClaw/DemoApp"] }] });
   // makeVault seeds a wiki note in every project; an onboarded but unused project has none.
-  fs.rmSync(path.join(v, "20-Projects", "pocketclaw-bfd30cc4", "wiki"), { recursive: true });
-  write(path.join(v, "20-Projects", "pocketclaw-bfd30cc4", "rules.md"), "# Rules for pocketclaw-bfd30cc4\n");
-  assert.match(bindProject(v, "PocketClaw-d65c3b67", code).error, /omem projects merge pocketclaw-bfd30cc4 PocketClaw-d65c3b67/u);
-  const plan = planMerge(v, "pocketclaw-bfd30cc4", "PocketClaw-d65c3b67");
+  fs.rmSync(path.join(v, "20-Projects", "demoapp-4d5e6f7a", "wiki"), { recursive: true });
+  write(path.join(v, "20-Projects", "demoapp-4d5e6f7a", "rules.md"), "# Rules for demoapp-4d5e6f7a\n");
+  assert.match(bindProject(v, "DemoApp-1a2b3c4d", code).error, /omem projects merge demoapp-4d5e6f7a DemoApp-1a2b3c4d/u);
+  const plan = planMerge(v, "demoapp-4d5e6f7a", "DemoApp-1a2b3c4d");
   assert.equal(plan.emptySource, true);
   assert.deepEqual(plan.discarded, ["AGENTS.md"], "a seed the target also has is dropped");
   assert.deepEqual(plan.moved, ["rules.md"], "one the target lacks moves in");
   assert.deepEqual(plan.conflicts, []);
   applyMerge(plan);
-  assert.equal(resolveProjectIdFromCwd(v, code), "PocketClaw-d65c3b67");
+  assert.equal(resolveProjectIdFromCwd(v, code), "DemoApp-1a2b3c4d");
   const out = sink();
   assert.equal(projectsMain(["--vault", v], out, sink()), 0);
   assert.doesNotMatch(out.text, /Probably the same project/u);

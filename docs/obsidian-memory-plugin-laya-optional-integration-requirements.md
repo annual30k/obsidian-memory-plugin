@@ -510,7 +510,7 @@ Direct Native Action      Call Laya Judge
   },
   "config": {
     "agentConfigs": {
-      "main": {"vaultPath": "/Users/user/Obsidian/Workspace", "projectId": "OpenClaw-87012890"}
+      "main": {"vaultPath": "/Users/user/Obsidian/Workspace", "projectId": "OpenClaw-8b9c0d1e"}
     },
     "memoryJudge": {
       "mode": "auto",

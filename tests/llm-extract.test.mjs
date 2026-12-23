@@ -59,9 +59,9 @@ test("extractSession makes one call for a short session, parts plus a merge for 
 });
 
 test("the merge prompt lists every item with its turn", () => {
-  const p = buildMergePrompt({ turns: [] }, [item({ turn: 4 }), item({ kind: "decision", title: "只做小程序" })], { limit: 4 });
+  const p = buildMergePrompt({ turns: [] }, [item({ turn: 4 }), item({ kind: "decision", title: "只做网页版" })], { limit: 4 });
   assert.match(p, /1\. \[pitfall, project, project unknown, turn 4\]/u);
-  assert.match(p, /2\. \[decision, project, project unknown, turn 2\] 只做小程序/u);
+  assert.match(p, /2\. \[decision, project, project unknown, turn 2\] 只做网页版/u);
   assert.match(p, /at most 4 items/u);
 });
 
@@ -91,7 +91,7 @@ test("codexUserModel reads only top-level model settings", () => {
 });
 
 test("replay reads Codex rollouts as user turns", () => {
-  assert.equal(codexUserText([{ type: "text", text: "\n# Files mentioned by the user:\n\n## a.png: /tmp/a.png\n\n## My request:\n网关列表不能滚动了\n" }, { type: "local_image" }]), "网关列表不能滚动了");
+  assert.equal(codexUserText([{ type: "text", text: "\n# Files mentioned by the user:\n\n## a.png: /tmp/a.png\n\n## My request:\n账单列表不能滚动了\n" }, { type: "local_image" }]), "账单列表不能滚动了");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "om-rollout-"));
   const ev = (type, payload, ts = "2026-09-10T00:00:00Z") => JSON.stringify({ timestamp: ts, type, payload });
   const file = path.join(dir, "rollout.jsonl");

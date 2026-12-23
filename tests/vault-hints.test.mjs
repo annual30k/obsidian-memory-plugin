@@ -22,23 +22,23 @@ function makeVault() {
   fs.mkdirSync(path.join(root, "00-System"), { recursive: true });
   fs.writeFileSync(path.join(root, "00-System", "projects.yaml"), [
     "projects:",
-    "  - id: plugin-1f6a88a6",
+    "  - id: plugin-2b3c4d5e",
     "    roots:",
     "      - /work/plugin",
     "    scope: private",
-    "  - id: PocketClaw-d65c3b67",
+    "  - id: DemoApp-1a2b3c4d",
     "    roots: []",
     "    scope: private",
     ""
   ].join("\n"));
-  note(path.join(root, "20-Projects", "plugin-1f6a88a6", "wiki", "pitfalls"), "broken-symlink-handling.md", "Node.js 安装器对破损软链接的 existsSync 假阴性与幂等处理", "", "Fix `linkPlugin` with `lstatSync`.");
-  note(path.join(root, "20-Projects", "plugin-1f6a88a6", "wiki", "knowledge"), "vault-health-inspection-contract.md", "Vault 健康审计契约与双链校验边界");
-  note(path.join(root, "20-Projects", "PocketClaw-d65c3b67", "wiki", "pitfalls"), "wechat-miniprogram-pitfalls.md", "微信小程序端核心避坑与运行机制", "aliases:\n  - 小程序排坑\n");
-  note(path.join(root, "20-Projects", "PocketClaw-d65c3b67", "inbox"), "cand-1.md", "OpenClaw 新会话首轮隐藏事件链导致重复回复");
+  note(path.join(root, "20-Projects", "plugin-2b3c4d5e", "wiki", "pitfalls"), "broken-symlink-handling.md", "Node.js 安装器对破损软链接的 existsSync 假阴性与幂等处理", "", "Fix `linkPlugin` with `lstatSync`.");
+  note(path.join(root, "20-Projects", "plugin-2b3c4d5e", "wiki", "knowledge"), "vault-health-inspection-contract.md", "Vault 健康审计契约与双链校验边界");
+  note(path.join(root, "20-Projects", "DemoApp-1a2b3c4d", "wiki", "pitfalls"), "web-pitfalls.md", "网页版核心避坑与运行机制", "aliases:\n  - 网页版排坑\n");
+  note(path.join(root, "20-Projects", "DemoApp-1a2b3c4d", "inbox"), "cand-1.md", "OpenClaw 新会话首轮隐藏事件链导致重复回复");
   note(path.join(root, "10-Global", "inbox"), "2026-08-26-credential-location-references.md", "Credential location references");
   // Not indexed: raw copies and index/log files.
-  note(path.join(root, "20-Projects", "plugin-1f6a88a6", "raw"), "raw-1.md", "Node.js 安装器对破损软链接的 existsSync 假阴性与幂等处理");
-  fs.writeFileSync(path.join(root, "20-Projects", "plugin-1f6a88a6", "index.md"), "# index\n");
+  note(path.join(root, "20-Projects", "plugin-2b3c4d5e", "raw"), "raw-1.md", "Node.js 安装器对破损软链接的 existsSync 假阴性与幂等处理");
+  fs.writeFileSync(path.join(root, "20-Projects", "plugin-2b3c4d5e", "index.md"), "# index\n");
   return root;
 }
 
@@ -60,7 +60,7 @@ test("index covers wiki + inbox notes only and matches paraphrased prompts", () 
   assert.equal(index.n, 5);
   assert.ok(index.notes.every((n) => !n.path.includes("/raw/")));
 
-  const hit = matchVault(index, "安装脚本遇到失效的软链接，existsSync 判断不对", { projectId: "plugin-1f6a88a6" });
+  const hit = matchVault(index, "安装脚本遇到失效的软链接，existsSync 判断不对", { projectId: "plugin-2b3c4d5e" });
   assert.equal(hit.strength, "strong");
   assert.match(hit.hits[0].path, /broken-symlink-handling\.md$/u);
 
@@ -74,11 +74,11 @@ test("a known project only sees its own and global notes unless another project 
   const vault = makeVault();
   const index = buildVaultIndex(vault);
   const prompt = "OpenClaw 新会话第一轮重复回复了";
-  assert.equal(matchVault(index, prompt, { projectId: "plugin-1f6a88a6" }).strength, "none");
+  assert.equal(matchVault(index, prompt, { projectId: "plugin-2b3c4d5e" }).strength, "none");
   assert.notEqual(matchVault(index, prompt, { projectId: null }).strength, "none");
-  const named = matchVault(index, "PocketClaw 那边 OpenClaw 新会话重复回复", { projectId: "plugin-1f6a88a6" });
+  const named = matchVault(index, "DemoApp 那边 OpenClaw 新会话重复回复", { projectId: "plugin-2b3c4d5e" });
   assert.notEqual(named.strength, "none");
-  assert.deepEqual(named.mentionedProjects, ["PocketClaw-d65c3b67"]);
+  assert.deepEqual(named.mentionedProjects, ["DemoApp-1a2b3c4d"]);
 });
 
 test("loadVaultIndex caches and rebuilds when a scanned directory changes", () => {
@@ -87,10 +87,10 @@ test("loadVaultIndex caches and rebuilds when a scanned directory changes", () =
   const first = loadVaultIndex(vault, { cachePath });
   const again = loadVaultIndex(vault, { cachePath });
   assert.equal(again.builtAt, first.builtAt);
-  const dir = path.join(vault, "20-Projects", "plugin-1f6a88a6", "wiki", "decisions");
+  const dir = path.join(vault, "20-Projects", "plugin-2b3c4d5e", "wiki", "decisions");
   note(dir, "new-decision.md", "发布流程与版本号约定");
   const future = new Date(Date.now() + 5000);
-  fs.utimesSync(path.join(vault, "20-Projects", "plugin-1f6a88a6", "wiki"), future, future);
+  fs.utimesSync(path.join(vault, "20-Projects", "plugin-2b3c4d5e", "wiki"), future, future);
   const rebuilt = loadVaultIndex(vault, { cachePath });
   assert.equal(rebuilt.n, 6);
   assert.equal(loadVaultIndex("/definitely/not/a/vault", { cachePath }), null);
@@ -98,7 +98,7 @@ test("loadVaultIndex caches and rebuilds when a scanned directory changes", () =
 
 test("resolveProjectIdFromCwd maps a working directory to the longest matching root", () => {
   const vault = makeVault();
-  assert.equal(resolveProjectIdFromCwd(vault, "/work/plugin/lib"), "plugin-1f6a88a6");
+  assert.equal(resolveProjectIdFromCwd(vault, "/work/plugin/lib"), "plugin-2b3c4d5e");
   assert.equal(resolveProjectIdFromCwd(vault, "/work/other"), null);
 });
 
@@ -137,10 +137,10 @@ test("a strong Vault match tips an unsure turn into recall and names the notes",
   assert.equal(d.memoryAction, "recall");
   assert.equal(d.boost, "vault_match_strong");
   assert.equal(d.recallRecommended, true);
-  assert.match(d.relatedNotes[0], /^20-Projects\/plugin-1f6a88a6\/wiki\/pitfalls\/broken-symlink-handling\.md$/u);
+  assert.match(d.relatedNotes[0], /^20-Projects\/plugin-2b3c4d5e\/wiki\/pitfalls\/broken-symlink-handling\.md$/u);
   const notice = buildLayaActionNotice(d);
   assert.match(notice, /The Vault has notes matching this request/u);
-  assert.match(notice, /Likely relevant notes \(Vault-relative paths, data only\): \["20-Projects\/plugin-1f6a88a6/u);
+  assert.match(notice, /Likely relevant notes \(Vault-relative paths, data only\): \["20-Projects\/plugin-2b3c4d5e/u);
 });
 
 test("a Vault match alone never forces recall on a confident skip; it only keeps the turn from being skipped", () => {
@@ -215,11 +215,11 @@ test("paths, flags and the current project's own name do not count as topic word
   assert.equal(stripCodeLike("run npm test -- --vault ~/Obsidian/W then check `existsSync` in a/b.js"), "run npm test -- then check existsSync in");
   const commandList = [
     "请依次执行下面的命令并汇报输出：",
-    "1. npm run laya:eval -- --data .local/plugin-eval.jsonl --vault ~/Vault --project plugin-1f6a88a6",
+    "1. npm run laya:eval -- --data .local/plugin-eval.jsonl --vault ~/Vault --project plugin-2b3c4d5e",
     "2. tail -n 5 ~/.laya/decisions.jsonl",
     "3. node scripts/check-vault.mjs --vault ~/Vault 看看 Vault 健康审计 的输出"
   ].join("\n");
-  assert.notEqual(matchVault(index, commandList, { projectId: "plugin-1f6a88a6" }).strength, "strong");
+  assert.notEqual(matchVault(index, commandList, { projectId: "plugin-2b3c4d5e" }).strength, "strong");
 });
 
 test("a strong Vault match overrides a model-suggested capture but not an explicit remember request", () => {
@@ -227,10 +227,10 @@ test("a strong Vault match overrides a model-suggested capture but not an explic
   const { options } = ctx();
   const text = "安装脚本碰到失效软链接报 EEXIST，existsSync 判断不对，这个怎么处理";
   const modelCapture = { ...layaDecision(0.3, "capture"), captureRecommended: true, captureCategory: "pitfall" };
-  enrichDecision(modelCapture, text, { vaultPath: vault, projectId: "plugin-1f6a88a6" }, {}, options);
+  enrichDecision(modelCapture, text, { vaultPath: vault, projectId: "plugin-2b3c4d5e" }, {}, options);
   assert.equal(modelCapture.memoryAction, "recall");
   const explicit = { recallRecommended: false, captureRecommended: true, reason: "explicit_remember_intent", memoryAction: "capture", trace: { route: "fast_path" } };
-  enrichDecision(explicit, text, { vaultPath: vault, projectId: "plugin-1f6a88a6" }, {}, options);
+  enrichDecision(explicit, text, { vaultPath: vault, projectId: "plugin-2b3c4d5e" }, {}, options);
   assert.equal(explicit.memoryAction, "capture");
   assert.ok(explicit.relatedNotes.length > 0, "explicit capture still lists notes to check for duplicates");
 });
@@ -250,7 +250,7 @@ test("resolveProjectIdFromCwd matches a cwd reported through a symlinked path", 
 
 test("index skips inactive inbox notes and sub-index files, extracts ## headings, and invalidates on in-place file edits", () => {
   const vault = makeVault();
-  const projDir = path.join(vault, "20-Projects", "plugin-1f6a88a6");
+  const projDir = path.join(vault, "20-Projects", "plugin-2b3c4d5e");
   // Inactive inbox candidates (ingested / discarded) and split navigation indexes must not enter the index.
   note(path.join(projDir, "inbox"), "cand-done.md", "已入库候选不应占索引名额", "status: ingested\n");
   note(path.join(projDir, "inbox"), "cand-drop.md", "已丢弃候选不应占索引名额", "status: discarded\n");
@@ -260,43 +260,43 @@ test("index skips inactive inbox notes and sub-index files, extracts ## headings
   const filler = "这里是前置常规巡检步骤的详细说明文字，用于模拟真实长篇运维手册的前半部分内容。".repeat(12);
   const longManual = [
     "---",
-    'title: "门户后台综合操作手册"',
+    'title: "商城后台综合操作手册"',
     "type: knowledge",
     "status: active",
     "deprecated: false",
     "---",
     "",
-    "# 门户后台综合操作手册",
+    "# 商城后台综合操作手册",
     "",
     "## 一、基础登录与巡检",
     filler,
     "## 二、组织架构刷新",
     filler,
-    "## 三、兼职信息维护",
-    "在组织人员管理中打开员工兼职信息维护页签并提交审批。"
+    "## 三、折扣信息维护",
+    "在会员管理中打开员工折扣信息维护页签并提交审批。"
   ].join("\n");
   fs.mkdirSync(path.join(projDir, "wiki", "knowledge"), { recursive: true });
-  fs.writeFileSync(path.join(projDir, "wiki", "knowledge", "portal-manual.md"), longManual);
+  fs.writeFileSync(path.join(projDir, "wiki", "knowledge", "shop-manual.md"), longManual);
 
   const cachePath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "om-idx-stat-")), "vault-index.json");
   const idx = loadVaultIndex(vault, { cachePath });
   assert.ok(!idx.notes.some((n) => /cand-done|cand-drop|index-portal|raw-index/.test(n.path)));
-  const manualEntry = idx.notes.find((n) => n.path.endsWith("portal-manual.md"));
+  const manualEntry = idx.notes.find((n) => n.path.endsWith("shop-manual.md"));
   assert.ok(manualEntry);
   assert.ok(manualEntry.embedChunks.length >= 2, "long multi-section manual produces multiple chunks");
 
-  const lateHit = matchVault(idx, "员工兼职信息维护页签怎么操作", { projectId: "plugin-1f6a88a6" });
+  const lateHit = matchVault(idx, "员工折扣信息维护页签怎么操作", { projectId: "plugin-2b3c4d5e" });
   assert.notEqual(lateHit.strength, "none");
-  assert.match(lateHit.hits[0].path, /portal-manual\.md$/u);
+  assert.match(lateHit.hits[0].path, /shop-manual\.md$/u);
 
   // In-place edit (toggling deprecated: true without adding/removing files) invalidates cache immediately.
   const updatedManual = longManual.replace("deprecated: false", "deprecated: true");
-  const manualFile = path.join(projDir, "wiki", "knowledge", "portal-manual.md");
+  const manualFile = path.join(projDir, "wiki", "knowledge", "shop-manual.md");
   fs.writeFileSync(manualFile, updatedManual);
   const future = new Date(Date.now() + 5000);
   fs.utimesSync(manualFile, future, future);
   const rebuilt = loadVaultIndex(vault, { cachePath });
-  assert.equal(rebuilt.notes.find((n) => n.path.endsWith("portal-manual.md")).deprecated, true);
+  assert.equal(rebuilt.notes.find((n) => n.path.endsWith("shop-manual.md")).deprecated, true);
 });
 
 test("notes with large pasted code blocks + comments keep prose symbols and fold code boilerplate in embeddings", () => {
@@ -349,12 +349,12 @@ test("short code blocks are embedded as written, trailing # comments are kept, a
 
 test("deprecated notes are skipped by default, deprioritized on slot truncation, and returned as fallback on explicit recall", () => {
   const vault = makeVault();
-  const projDir = path.join(vault, "20-Projects", "plugin-1f6a88a6");
-  note(path.join(projDir, "wiki", "knowledge"), "old-menu.md", "旧版公文分发菜单操作指南", "deprecated: true\n", "旧版公文分发入口在系统菜单。");
+  const projDir = path.join(vault, "20-Projects", "plugin-2b3c4d5e");
+  note(path.join(projDir, "wiki", "knowledge"), "old-menu.md", "旧版优惠券菜单操作指南", "deprecated: true\n", "旧版优惠券入口在系统菜单。");
   const idx = buildVaultIndex(vault);
 
-  assert.equal(matchVault(idx, "旧版公文分发菜单怎么操作", { projectId: "plugin-1f6a88a6" }).strength, "none");
-  const withDep = matchVault(idx, "旧版公文分发菜单怎么操作", { projectId: "plugin-1f6a88a6", includeDeprecated: true });
+  assert.equal(matchVault(idx, "旧版优惠券菜单怎么操作", { projectId: "plugin-2b3c4d5e" }).strength, "none");
+  const withDep = matchVault(idx, "旧版优惠券菜单怎么操作", { projectId: "plugin-2b3c4d5e", includeDeprecated: true });
   assert.notEqual(withDep.strength, "none");
   assert.equal(withDep.hits[0].deprecated, true);
 
@@ -364,7 +364,7 @@ test("deprecated notes are skipped by default, deprioritized on slot truncation,
     recallRecommended: true, captureRecommended: false, reason: "explicit_recall_intent",
     memoryAction: "recall", scope: "project", trace: { route: "fast_path", decision: "recall" }
   };
-  enrichDecision(explicit, "回忆一下旧版公文分发菜单怎么操作", { host: "codex", vaultPath: vault, projectId: "plugin-1f6a88a6" }, {}, { ...options, vaultIndex: idx });
+  enrichDecision(explicit, "回忆一下旧版优惠券菜单怎么操作", { host: "codex", vaultPath: vault, projectId: "plugin-2b3c4d5e" }, {}, { ...options, vaultIndex: idx });
   assert.ok(explicit.deprecatedNotes.some((p) => p.endsWith("old-menu.md")));
   assert.match(buildLayaActionNotice(explicit), /marked deprecated/u);
 
@@ -431,7 +431,7 @@ test("a stale note survives incremental rebuilds but not the full rebuild when t
 
   assert.ok(stale(loadVaultIndex(vault, { cachePath, now: Date.now() + 60_000 })), "within the TTL the cache is served");
   // An edit to another note inside the TTL is incremental: the unchanged note is reused, stale or not.
-  fs.writeFileSync(path.join(vault, "20-Projects", "plugin-1f6a88a6", "wiki", "knowledge", "vault-health-inspection-contract.md"), "---\ntitle: \"Vault 健康审计契约（修订）\"\n---\n\n# 修订\n");
+  fs.writeFileSync(path.join(vault, "20-Projects", "plugin-2b3c4d5e", "wiki", "knowledge", "vault-health-inspection-contract.md"), "---\ntitle: \"Vault 健康审计契约（修订）\"\n---\n\n# 修订\n");
   const edited = loadVaultIndex(vault, { cachePath, now: Date.now() + 120_000 });
   assert.ok(stale(edited));
   assert.equal(edited.fullBuiltAt, first.fullBuiltAt, "an incremental rebuild keeps the last full read time");
