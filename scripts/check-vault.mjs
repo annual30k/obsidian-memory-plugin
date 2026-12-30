@@ -76,6 +76,32 @@ export function missingCoreFields(kind, data) {
   return (CORE_FIELDS[kind] ?? []).filter((key) => !(data && Object.prototype.hasOwnProperty.call(data, key)));
 }
 
+/** Top-level YAML frontmatter keys that appear more than once in `text`. */
+export function findDuplicateFrontmatterKeys(text) {
+  if (typeof text !== "string") return [];
+  const normalized = text.replace(/\r\n?/gu, "\n");
+  if (!normalized.startsWith("---\n")) return [];
+  const end = normalized.indexOf("\n---", 3);
+  if (end === -1) return [];
+  const fm = normalized.slice(4, end);
+  const counts = new Map();
+  for (const line of fm.split("\n")) {
+    const m = /^([A-Za-z0-9_-]+):/u.exec(line);
+    if (!m) continue;
+    counts.set(m[1], (counts.get(m[1]) ?? 0) + 1);
+  }
+  return [...counts.entries()].filter(([, n]) => n > 1).map(([k]) => k);
+}
+
+/** Parse a `YYYY-MM-DD` review_after date and return true if it is strictly before `todayIso`. */
+export function isReviewOverdue(value, todayIso) {
+  if (typeof value !== "string") return false;
+  const m = /^(\d{4}-\d{2}-\d{2})/u.exec(value.trim());
+  return Boolean(m && m[1] < todayIso);
+}
+
+const STALE_INDEX_PLACEHOLDER_RE = /_\s*Pending first meaningful ingest\.?\s*_|\bpending-first-ingest\b/iu;
+
 /** Notes of one flat directory (inbox/ or raw/) that lack core fields: [{ note, missing }]. */
 function coreFieldGaps(dir, kind, label) {
   const gaps = [];
@@ -84,6 +110,18 @@ function coreFieldGaps(dir, kind, label) {
     if (!entry.isFile() || !entry.name.endsWith(".md") || entry.name === "raw-index.md") continue;
     const missing = missingCoreFields(kind, parseFrontmatter(readFileSync(join(dir, entry.name), "utf8")).data);
     if (missing.length) gaps.push({ note: `${label}/${entry.name}`, missing });
+  }
+  return gaps;
+}
+
+/** Duplicate top-level frontmatter keys inside one directory: [{ note, keys }]. */
+function duplicateKeyGaps(dir, label) {
+  const gaps = [];
+  if (!existsSync(dir)) return gaps;
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (!entry.isFile() || !entry.name.endsWith(".md") || entry.name === "raw-index.md") continue;
+    const keys = findDuplicateFrontmatterKeys(readFileSync(join(dir, entry.name), "utf8"));
+    if (keys.length) gaps.push({ note: `${label}/${entry.name}`, keys });
   }
   return gaps;
 }
@@ -194,7 +232,8 @@ export function autoDetectVault() {
   return null;
 }
 
-export function checkVault(vaultPath) {
+export function checkVault(vaultPath, { now = Date.now() } = {}) {
+  const todayIso = new Date(now).toISOString().slice(0, 10);
   const result = {
     vaultPath,
     exists: false,
@@ -303,6 +342,21 @@ export function checkVault(vaultPath) {
     ];
     const globalCoreWarning = coreFieldWarning("10-Global", result.global.missingCoreFields);
     if (globalCoreWarning) result.system.warnings.push(globalCoreWarning);
+    result.global.duplicateKeys = [
+      ...duplicateKeyGaps(join(globalDir, "inbox"), "inbox"),
+      ...duplicateKeyGaps(join(globalDir, "raw"), "raw")
+    ];
+    for (const top of ["preferences.md", "index.md"]) {
+      const tp = join(globalDir, top);
+      if (existsSync(tp)) {
+        const keys = findDuplicateFrontmatterKeys(readFileSync(tp, "utf8"));
+        if (keys.length) result.global.duplicateKeys.push({ note: top, keys });
+      }
+    }
+    if (result.global.duplicateKeys.length) {
+      const sample = result.global.duplicateKeys.slice(0, 3).map((g) => `${g.note} (${g.keys.join(", ")})`).join("; ");
+      result.system.warnings.push(`10-Global: ${result.global.duplicateKeys.length} note(s) have duplicate frontmatter keys: ${sample}`);
+    }
 
     const globalRaw = join(globalDir, "raw");
     if (existsSync(globalRaw)) {
@@ -343,6 +397,8 @@ export function checkVault(vaultPath) {
         hasSubIndexes: false,
         codeDrift: [],
         missingCoreFields: [],
+        duplicateKeys: [],
+        overdueReviews: [],
         warnings: [],
         missingSources: [],
         brokenLinks: []
@@ -361,6 +417,7 @@ export function checkVault(vaultPath) {
       stats.inboxArchived = pInboxStats.archived;
       stats.warnings.push(...pInboxStats.warnings);
       stats.missingCoreFields.push(...coreFieldGaps(join(pDir, "inbox"), "candidate", "inbox"), ...coreFieldGaps(join(pDir, "raw"), "raw", "raw"));
+      stats.duplicateKeys.push(...duplicateKeyGaps(join(pDir, "inbox"), "inbox"), ...duplicateKeyGaps(join(pDir, "raw"), "raw"));
 
       const pRaw = join(pDir, "raw");
       const rawFiles = new Set();
@@ -411,28 +468,40 @@ export function checkVault(vaultPath) {
             wikiFiles.add(stem);
             const txt = readFileSync(join(catDir, wf), "utf8");
             const { data: fm, body } = parseFrontmatter(txt);
+            const dupKeys = findDuplicateFrontmatterKeys(txt);
+            if (dupKeys.length) stats.duplicateKeys.push({ note: `wiki/${cat}/${wf}`, keys: dupKeys });
             const missingCore = missingCoreFields("derived", fm);
             if (missingCore.length) stats.missingCoreFields.push({ note: `wiki/${cat}/${wf}`, missing: missingCore });
             const deprecated = isDeprecatedFrontmatter(fm);
             wikiNotes.push({ rel: `wiki/${cat}/${stem}`, stem, deprecated });
             if (deprecated) {
               stats.wikiDeprecated += 1;
+              const hasSupersededKey = Object.prototype.hasOwnProperty.call(fm, "superseded_by");
+              if (!hasSupersededKey) {
+                stats.warnings.push(`${cat}/${wf} is deprecated: true but has no superseded_by field (set a replacement link or superseded_by: null).`);
+              }
               const target = supersededTarget(fm.superseded_by);
               if (target) supersededChecks.push({ from: `${cat}/${wf}`, fromRel: `wiki/${cat}/${stem}`, raw: target });
-            } else if (repoRoots.length > 0) {
-              const missingPaths = [];
-              for (const rel of extractRepoFileRefs(body)) {
-                const topDir = rel.split("/")[0];
-                const anchored = repoRoots.some(r => existsSync(join(r, topDir)) && statSync(join(r, topDir)).isDirectory());
-                if (anchored && !repoRoots.some(r => existsSync(join(r, rel)))) {
-                  missingPaths.push(rel);
-                }
+            } else {
+              if (isReviewOverdue(fm.review_after, todayIso)) {
+                stats.overdueReviews.push({ note: `wiki/${cat}/${wf}`, reviewAfter: String(fm.review_after).slice(0, 10) });
+                stats.warnings.push(`Overdue review: ${cat}/${wf} has review_after ${String(fm.review_after).slice(0, 10)} (today ${todayIso}) — verify its claims against the current source.`);
               }
-              if (missingPaths.length > 0) {
-                stats.codeDrift.push({ note: `${cat}/${wf}`, missingPaths });
-                stats.warnings.push(
-                  `Code drift: ${cat}/${wf} references repo file(s) that no longer exist: ${missingPaths.join(", ")} — if they were renamed or moved, update the paths; mark the note deprecated: true only if the approach itself is obsolete.`
-                );
+              if (repoRoots.length > 0) {
+                const missingPaths = [];
+                for (const rel of extractRepoFileRefs(body)) {
+                  const topDir = rel.split("/")[0];
+                  const anchored = repoRoots.some(r => existsSync(join(r, topDir)) && statSync(join(r, topDir)).isDirectory());
+                  if (anchored && !repoRoots.some(r => existsSync(join(r, rel)))) {
+                    missingPaths.push(rel);
+                  }
+                }
+                if (missingPaths.length > 0) {
+                  stats.codeDrift.push({ note: `${cat}/${wf}`, missingPaths });
+                  stats.warnings.push(
+                    `Code drift: ${cat}/${wf} references repo file(s) that no longer exist: ${missingPaths.join(", ")} — if they were renamed or moved, update the paths; mark the note deprecated: true only if the approach itself is obsolete.`
+                  );
+                }
               }
             }
             const sourcesMatch = txt.match(/^sources:\s*(?:\[([^\]]*)\]|\r?\n((?:\s*-\s*[^\r\n]+\r?\n)*))/m);
@@ -473,8 +542,13 @@ export function checkVault(vaultPath) {
 
       if (stats.indexMd) {
         const txt = readFileSync(join(pDir, "index.md"), "utf8");
+        const indexDupKeys = findDuplicateFrontmatterKeys(txt);
+        if (indexDupKeys.length) stats.duplicateKeys.push({ note: "index.md", keys: indexDupKeys });
         stats.indexLines = txt.split(/\r?\n/).length;
         validateIndexLinks("index.md", txt);
+        if ((stats.schemaState === "established" || stats.wikiTotal > 0) && STALE_INDEX_PLACEHOLDER_RE.test(txt)) {
+          stats.warnings.push(`index.md still contains a pending-first-ingest placeholder although the project is already established (${stats.wikiTotal} wiki note(s)).`);
+        }
       }
       for (const sub of subIndexPaths) {
         validateIndexLinks(sub.label, readFileSync(sub.path, "utf8"));
@@ -482,6 +556,11 @@ export function checkVault(vaultPath) {
       const rawIndexPath = join(pRaw, "raw-index.md");
       if (existsSync(rawIndexPath)) {
         validateIndexLinks("raw/raw-index.md", readFileSync(rawIndexPath, "utf8"));
+      }
+
+      if (stats.duplicateKeys.length) {
+        const sample = stats.duplicateKeys.slice(0, 3).map((g) => `${g.note} (${g.keys.join(", ")})`).join("; ");
+        stats.warnings.push(`Duplicate frontmatter keys in ${stats.duplicateKeys.length} note(s): ${sample}${stats.duplicateKeys.length > 3 ? "; …" : ""}`);
       }
 
       const coreWarning = coreFieldWarning(`Project [${pName}]`, stats.missingCoreFields);

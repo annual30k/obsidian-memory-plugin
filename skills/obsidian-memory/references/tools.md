@@ -44,9 +44,19 @@ obsolete), notes missing core frontmatter fields, and plaintext credentials.
 Then review what it cannot see: contradictions, outdated claims, orphan pages,
 missing concepts.
 
-## Inbox pruning: `omem inbox prune` (`inbox-vault.mjs`)
+## Inbox triage & pruning: `omem inbox` (`inbox-vault.mjs`)
 
-`omem inbox prune [--vault <path>] [--project <id>] [--global] [--include-archive] [--yes] [--json]`
+- `omem inbox review [--vault <path>] [--project <id> | --global] [--stale-days <n>] [--json]`
+  Read-only triage table of `status: pending-ingest` candidates, sorted by
+  priority: `contradicts` (conflicts with an active Wiki page), `already-frozen`
+  (Raw exists), `check-dup` (active Wiki title match), `stale` (`>= stale-days`,
+  default 14), and `later:<n>` (`## Later statement` count).
+- `omem inbox discard [<id>...] [--all-pending] [--older-than <days>] [--project <id> | --global] [--prune] [--yes] [--json]`
+  Dry-run by default. With `--yes`, atomically changes `status: pending-ingest`
+  to `status: discarded` while preserving all other bytes (refuses symlinks and
+  candidates with an existing `raw/raw-<id>.md`). Pass `--prune` with `--yes` to
+  also delete discarded files in that scope and record their `source_hash`.
+- `omem inbox prune [--vault <path>] [--project <id>] [--global] [--include-archive] [--yes] [--json]`
 
 - Removes Inbox candidates whose frontmatter has `status: discarded` along
   with their matching `inbox/assets/<candidate_id>/` directories.
