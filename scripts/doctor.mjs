@@ -20,7 +20,8 @@ import { INDEX_CACHE_FILE, vaultPathFromRuleText } from "../lib/memory-router/va
 import { describeRemote, listRemotes } from "../lib/vault-sync/remotes.js";
 import { autoSyncDisabled, readSyncStatus } from "../lib/vault-sync/auto.js";
 import { layaHome } from "../lib/memory-router/paths.js";
-import { resolveExtractor, EXTRACTORS } from "../lib/memory-router/llm-extract.js";
+import { resolveExtractor } from "../lib/memory-router/llm-extract.js";
+import { readBackupSetting, readExtractorSetting, specText } from "../lib/memory-router/digest-settings.js";
 import { binDir } from "../lib/cli-link.js";
 import { openCodeConfigDir, OPENCODE_LOADER, OPENCODE_PACKAGE_DIR, parseSettings, settingsFile } from "../lib/opencode-settings.js";
 
@@ -73,6 +74,10 @@ export function digestStatus(dir, now = Date.now()) {
     written7d: recent.reduce((n, r) => n + (Array.isArray(r.written) ? r.written.length : 0), 0),
     errors7d: recent.filter((r) => (r.skipped ?? []).some((x) => String(x).startsWith("error:") || x === "vault_unreadable" || x === "stale_queue_dropped")).length,
     extractFailures7d: recent.filter((r) => r.extractError).length,
+    // Runs a backup model did because the main one failed (omem extractor).
+    backupRuns7d: recent.filter((r) => r.fallback).length,
+    lastBackupReason: recent.filter((r) => r.fallback).at(-1)?.fallback ?? null,
+    onBackupNow: Boolean(recent.filter((r) => r.extractor || r.extractError).at(-1)?.fallback),
     lastExtractError: recent.filter((r) => r.extractError).at(-1)?.extractError ?? null,
     held,
     extractPausedUntil: typeof backoff?.until === "number" && backoff.until > now ? new Date(backoff.until).toISOString() : null,
@@ -246,10 +251,13 @@ export function collect({ home = os.homedir(), env = process.env, packageVersion
   };
   const digest = digestStatus(layaDir);
   // Which model the digest extracts with (see scripts/memory-digest.mjs): none means the keyword selection.
-  const wanted = env.OBSIDIAN_MEMORY_DIGEST_EXTRACTOR?.trim().toLowerCase() || "auto";
-  const extractor = resolveExtractor({ preference: EXTRACTORS.includes(wanted) ? wanted : "auto", env: { ...env, HOME: home }, codexHome: env.CODEX_HOME || path.join(home, ".codex") });
+  const digestEnv = { ...env, HOME: home, OBSIDIAN_MEMORY_LAYA_DIR: layaDir };
+  const { preference: wanted, model: wantedModel } = readExtractorSetting(digestEnv);
+  const backup = readBackupSetting(digestEnv).list;
+  const extractor = resolveExtractor({ preference: wanted, model: wantedModel, backup, env: digestEnv, codexHome: env.CODEX_HOME || path.join(home, ".codex") });
   digest.extractor = extractor ? (extractor.model ? `${extractor.name}/${extractor.model}` : extractor.name) : null;
   digest.extractorSetting = wanted;
+  digest.backups = wanted === "auto" || wanted === "off" ? [] : backup.map(specText);
 
   // Findings
   const issues = [];
@@ -282,7 +290,8 @@ export function collect({ home = os.homedir(), env = process.env, packageVersion
   }
   if (digest.errors7d) issues.push(`Session digest: ${digest.errors7d} run(s) in the last 7 days could not finish (see ${path.join(layaDir, "digest-log.jsonl")})`);
   if (!digest.extractor && wanted !== "off" && hosts.some((h) => h.enabled || h.install.installed)) issues.push("Session digest: no Codex (logged in) or Hermes CLI found for model extraction, so automatic capture falls back to keyword selection (mostly status reports); install or log in to one, or set OBSIDIAN_MEMORY_DIGEST_EXTRACTOR=off to accept that");
-  if (digest.extractFailures7d) issues.push(`Session digest: model extraction failed ${digest.extractFailures7d} time(s) in the last 7 days (queues are kept and retried${digest.extractPausedUntil ? `; paused until ${digest.extractPausedUntil}, changing the model or Codex config resumes it` : ""}); last error: ${digest.lastExtractError}`);
+  if (digest.extractFailures7d) issues.push(`Session digest: model extraction failed ${digest.extractFailures7d} time(s) in the last 7 days (queues are kept and retried${digest.extractPausedUntil ? `; paused until ${digest.extractPausedUntil}, changing the model or Codex config resumes it` : ""}); last error: ${digest.lastExtractError}${wanted !== "auto" && !digest.backups.length ? `. Only ${wanted} is used; 'omem extractor --backup <cli>' sets one to stand in when it fails` : ""}`);
+  if (digest.onBackupNow) issues.push(`Session digest: the main model failed, so a backup did the latest run (${digest.backupRuns7d} run(s) in the last 7 days); reason: ${digest.lastBackupReason}`);
   if (digest.held) issues.push(`Session digest: ${digest.held} finding(s) held for your decision (no project, or about another project than their session's); list them with 'omem digest --held', then file or discard each`);
   if (digest.oversizedQueues) issues.push(`Session digest: ${digest.oversizedQueues} session queue(s) reached 2 MB and stopped taking turns; run 'omem digest --now'`);
   if (digest.hostResidue7d) issues.push(`Capture: ${digest.hostResidue7d} request(s) in the last 7 days still held text a host injected (${digest.hostResidueMarkers.map((m) => JSON.stringify(m)).join(", ")}) after the plugin removed what it recognizes, so it went to the digest as the user's words; the host (Orca) probably changed its format. Update the plugin, or report the marker`);
@@ -335,7 +344,8 @@ function render(report, stdout) {
   const d = report.digest;
   w(`Session digest: ${d.queuedSessions} queued session(s)${d.waiterAlive ? ", waiting to digest" : ""}; last run ${d.lastRun ?? "never"}; ` +
     `${d.written7d} candidate(s) staged in the last 7 days${d.held ? `; ${d.held} held (no project)` : ""}; ` +
-    `extraction: ${d.extractor ?? (d.extractorSetting === "off" ? "off (keyword selection)" : "none found (keyword selection)")}`);
+    `extraction: ${d.extractor ?? (d.extractorSetting === "off" ? "off (keyword selection)" : "none found (keyword selection)")}` +
+    (d.backups?.length ? `; backup: ${d.backups.join(", then ")}${d.backupRuns7d ? ` (used ${d.backupRuns7d} time(s) in 7 days)` : ""}` : ""));
   const sy = report.sync;
   if (sy) {
     if (!sy.remotes.length) w("Memory hub sync: not set up (omem remote add <name> <url>, then omem remote login <name>)");

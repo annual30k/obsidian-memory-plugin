@@ -16,7 +16,7 @@
   → Obsidian CLI → Obsidian 应用（仅应用专属操作）
 ```
 
-当前包版本：`0.25.1`。本包仅包含一个 Skill：`skills/obsidian-memory/`，
+当前包版本：`0.26.0`。本包仅包含一个 Skill：`skills/obsidian-memory/`，
 及其流程参考和 14 个最小记忆模板。
 **不打包、不复制、不重写 obsidian-skills。**
 
@@ -97,7 +97,7 @@ cd obsidian-memory-plugin
 
 ```sh
 shasum -a 256 -c SHA256SUMS
-openclaw plugins install ./obsidian-memory-plugin-0.25.1.tgz
+openclaw plugins install ./obsidian-memory-plugin-0.26.0.tgz
 ```
 
 下例是从源码目录安装：
@@ -737,7 +737,18 @@ Laya 只看提示文本，不知道 Vault 里已经有哪些笔记。插件会�
 
   装好（或升级）后会问你一次用哪个模型：终端里跑安装脚本时直接问，回车就用默认；从插件市场安装的，在第一次对话结束时由 agent 问一句。不指定就用提取记忆的那个模型，之后不再问。
 
-  调用走那个 CLI 自己的登录，插件不存任何密钥。指定的模型用不了时，会话留在队列里稍后重试并提醒你，不会换成别的模型。
+  调用走那个 CLI 自己的登录，插件不存任何密钥。指定的模型用不了时，会话留在队列里稍后重试并提醒你；只有你自己设了备用，才会换成备用模型。
+
+  提取记忆用哪个模型、它不行时换谁，也由你定，同样设一次，所有宿主共用：
+
+  ```bash
+  omem extractor                               # 看当前的主用、备用和本机可用的 CLI
+  omem extractor hermes                        # 主用：某个宿主 CLI（可带模型名），或 auto（默认）/ off
+  omem extractor --backup codex,claude:haiku   # 备用，按顺序试；提取和筛查都管
+  omem extractor --backup none                 # 不用备用
+  ```
+
+  默认 `auto`：本机装了的 CLI 轮着用，一个失败就换下一个，不需要另设备用。选定一个主用后，默认没有备用，失败就留在队列里重试；设了备用，主用失败（额度用完、欠费、连不上、超时）时才由它顶上。每次整理都先试主用；同一次整理里主用已经失败过，后面的会话就直接用备用，不再逐个等它超时。注意：备用会用掉那个 CLI 的额度，会话内容也会发给它的模型服务。`omem doctor` 会显示备用顶上了几次和原因。
 
   每个人想记的东西不一样，可以另外写一条自己的要求，筛查时优先按它来：
 
@@ -786,7 +797,8 @@ OpenClaw 在 `memoryJudge.autoCapture` 设置；Hermes 在插件设置 `auto_cap
 |---|---|---|
 | `OBSIDIAN_MEMORY_JUDGE_MODE`（Hermes 旧名 `OBSIDIAN_MEMORY_ROUTER_MODE` 同样有效） | `mode` | `off` / `auto` / `strict` / `manual` |
 | `OBSIDIAN_MEMORY_AUTO_CAPTURE` | `autoCapture` | `digest` / `revise` / `remind` / `off` |
-| `OBSIDIAN_MEMORY_DIGEST_EXTRACTOR`（仅后台整理） | — | `auto`（默认：本机装了的宿主依次为 Codex → Claude Code → OpenClaw → Hermes，一个调用失败就换下一个，并记住能用的那个）/ `codex` / `claude` / `openclaw` / `hermes`（只用这一个）/ `off`（用结论词选轮次） |
+| `OBSIDIAN_MEMORY_DIGEST_EXTRACTOR`（仅后台整理） | — | `auto`（默认：本机装了的宿主依次为 Codex → Claude Code → OpenClaw → Hermes，一个调用失败就换下一个，并记住能用的那个）/ `codex` / `claude` / `openclaw` / `hermes`（只用这一个，可带 `:<model>`；备用见下一行）/ `off`（用结论词选轮次）。覆盖 `omem extractor` 的主用设置 |
+| `OBSIDIAN_MEMORY_DIGEST_BACKUP`（仅后台整理） | — | 覆盖 `omem extractor --backup` 的设置：逗号分隔的 `<cli>[:<model>]`，或 `none` |
 | `OBSIDIAN_MEMORY_DIGEST_SCREEN`（仅后台整理） | — | 覆盖 `omem screen` 的设置：`same`（默认）/ `<cli>[:<model>]` / `off` |
 | `OBSIDIAN_MEMORY_DIGEST_MODEL`（仅后台整理） | — | 固定 Codex 提取用的模型。默认用 `~/.codex/config.toml` 的模型；命令行不支持它时（如 ChatGPT 登录下仅 App 可用的模型），自动改用 Codex 缓存列表里命令行能用的模型并记住。一次运行提取失败后暂停提取 30 分钟起、翻倍、最长 12 小时，改模型或改 Codex 配置立即恢复 |
 | `OBSIDIAN_MEMORY_PROACTIVE_CAPTURE` | `proactiveCapture` | `1` / `0`（也接受 on/off、true/false） |

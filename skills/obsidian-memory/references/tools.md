@@ -95,6 +95,14 @@ cache under `~/.laya/cache/`, never the Vault.
   Say in one short sentence that it was recorded. Rules and preferences that are not
   about what a phrase means are captured in the Inbox as usual.
 
+## Models of the session digest: `omem extractor` (`extractor-model.mjs`)
+
+- `omem extractor` shows the main model, the backups and the CLIs on this machine;
+  `omem extractor <cli>[:<model>] | auto | off`; `--backup <cli>[:<model>][,…] | none`.
+- A backup is used only when the main model fails, for extraction and screening. It spends
+  that CLI's quota and sends it the session text, so set one only when the user names it.
+- "The digest keeps failing": run `omem doctor` for the reason first (quota, login, network).
+
 ## What the user wants kept: `omem capture-rule` (`capture-rule.mjs`)
 
 - `omem capture-rule` shows it; `omem capture-rule set "<rule>"`; `omem capture-rule clear`.
