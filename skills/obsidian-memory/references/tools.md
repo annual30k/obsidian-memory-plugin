@@ -94,3 +94,15 @@ cache under `~/.laya/cache/`, never the Vault.
 - Record a phrase only from what the user said about it, never from one use of it.
   Say in one short sentence that it was recorded. Rules and preferences that are not
   about what a phrase means are captured in the Inbox as usual.
+
+## What the user wants kept: `omem capture-rule` (`capture-rule.mjs`)
+
+- `omem capture-rule` shows it; `omem capture-rule set "<rule>"`; `omem capture-rule clear`.
+- One text per user, kept in the Vault (`00-System/capture.yaml`). The digest's screening
+  pass follows it where it differs from the shared rules; without it nothing changes.
+  Explicit "remember this" requests are never screened.
+- Set it only when the user says which kinds of finding they do or do not want recorded.
+  Show them the text first: it decides what is silently left out from then on.
+- Write how to tell the kinds apart by what a finding is about ("how I want work done" /
+  "what one product is like now"). A bare "not what will change later" does little: a
+  model cannot tell what will change.

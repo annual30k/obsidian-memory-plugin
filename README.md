@@ -16,7 +16,7 @@
   → Obsidian CLI → Obsidian 应用（仅应用专属操作）
 ```
 
-当前包版本：`0.24.1`。本包仅包含一个 Skill：`skills/obsidian-memory/`，
+当前包版本：`0.25.0`。本包仅包含一个 Skill：`skills/obsidian-memory/`，
 及其流程参考和 14 个最小记忆模板。
 **不打包、不复制、不重写 obsidian-skills。**
 
@@ -97,7 +97,7 @@ cd obsidian-memory-plugin
 
 ```sh
 shasum -a 256 -c SHA256SUMS
-openclaw plugins install ./obsidian-memory-plugin-0.24.1.tgz
+openclaw plugins install ./obsidian-memory-plugin-0.25.0.tgz
 ```
 
 下例是从源码目录安装：
@@ -423,6 +423,7 @@ npm run check:antigravity
 | `omem index` | 一次补齐所有笔记的向量，适合迁移或大批导入之后运行（几十篇笔记只要几秒） | 需要 |
 | `omem check --vault <路径>` | 只读巡检：模板、断链、废除链接、规模预警、代码漂移、缺核心字段、明文凭据 | 不需要 |
 | `omem habit` | 你自己的说法是什么意思：列出；`add --say "健康度" --means "检查知识库的健康度" --action lint` 记一条，`remove "健康度"` 删一条 | 不需要 |
+| `omem capture-rule` | 你想让后台整理记哪类内容：看当前要求；`set "<要求>"` 设置，`clear` 恢复默认 | 不需要 |
 | `omem inbox review` | 列出待审候选，标出冲突、可能重复、放了太久的；只读 | 不需要 |
 | `omem inbox discard <id>…` | 把选中的待审候选标为丢弃（也可用 `--all-pending`、`--older-than <天数>`，条件叠加）；默认只预览，`--yes` 才执行，加 `--prune` 同时删除这几条的文件 | 不需要 |
 | `omem inbox prune` | 清理 `status: discarded` 的 Inbox 候选及其 `inbox/assets/` 目录；默认只预览，加 `--yes` 才删除，可用 `--project <id>`、`--global` 缩小范围，`--include-archive` 连归档一起扫；被清理的自动整理候选会记下来源指纹，后台整理不会再提取同一条 | 不需要 |
@@ -737,6 +738,16 @@ Laya 只看提示文本，不知道 Vault 里已经有哪些笔记。插件会�
   装好（或升级）后会问你一次用哪个模型：终端里跑安装脚本时直接问，回车就用默认；从插件市场安装的，在第一次对话结束时由 agent 问一句。不指定就用提取记忆的那个模型，之后不再问。
 
   调用走那个 CLI 自己的登录，插件不存任何密钥。指定的模型用不了时，会话留在队列里稍后重试并提醒你，不会换成别的模型。
+
+  每个人想记的东西不一样，可以另外写一条自己的要求，筛查时优先按它来：
+
+  ```bash
+  omem capture-rule            # 看当前要求（默认没有，只用通用标准）
+  omem capture-rule set "只记我希望以后怎么做事的规矩和偏好。某个产品、功能或机器现在是什么样的，不记。"
+  omem capture-rule clear      # 恢复默认
+  ```
+
+  它存在你的 Vault（`00-System/capture.yaml`，可以手改），所有宿主共用，不影响别的用户。你明说"记住"的内容不经过筛查，照样会记。写法上，说清"按内容讲的是什么来区分"最有效；只写"以后会变的不记"基本没用，模型判断不了什么会变。关掉筛查（`omem screen off`）后这条要求不起作用。
 - **多项目入口**（`hubs`）：Orca 这类 agent 团队里，每个 bot 都在自己的文件夹里启动，却要处理各个项目。把这个目录写进团队项目的 `hubs` 后，从这里启动的会话不再整个归到团队项目：每条结论按它讲的项目分别写入，讲团队本身的（bot、分工、配置）才进团队项目，判断不出的暂存问你。在这里查记忆时，问题里点名了恰好一个项目，就按那个项目查。点名可以用项目 id、代码目录名、仓库名，或在 `aliases` 里登记的别名（如"示例商店""Relay"）；普通会话里点名别的项目，也会顺带查那个项目。
 
   ```yaml

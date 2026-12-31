@@ -9,6 +9,7 @@ Home.md
 00-System/
   projects.yaml
   habits.yaml        (optional: what this user means by their own phrases, `omem habit`)
+  capture.yaml       (optional: what this user wants the digest to keep, `omem capture-rule`)
   templates/
 10-Global/
   preferences.md
