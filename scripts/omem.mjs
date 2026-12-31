@@ -23,6 +23,7 @@ export const OMEM_COMMANDS = Object.freeze({
   index: "index-vault.mjs",
   doctor: "doctor.mjs",
   digest: "memory-digest.mjs",
+  extractor: "extractor-model.mjs",
   screen: "screen-model.mjs",
   habit: "habit-vault.mjs",
   "capture-rule": "capture-rule.mjs",
@@ -48,6 +49,7 @@ Recall:  omem search "<query>"   search Vault sections (file, ## section and lin
 Capture: omem digest             stage Inbox candidates from finished sessions now (--now, --dry-run)
          omem digest --held      findings held for your decision (no project, or another project's)
          omem digest --stats     what became of the digest's candidates
+         omem extractor          which model reads finished sessions; --backup <cli>[,…] stands in when it fails
          omem screen [<cli>[:<model>]|same|off]   which model screens what the digest proposes
          omem capture-rule       what you want it to keep, in your own words: set "<rule>" | clear (default: the shared rules)
 Habits:  omem habit              what you mean by your own phrases; add --say <phrase> --means <meaning> [--action], remove <phrase>

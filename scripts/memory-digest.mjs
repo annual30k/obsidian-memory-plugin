@@ -20,8 +20,9 @@
  *
  * Before digesting, it collects the final turn of idle conversations from hosts without an end-of-turn hook
  * (Antigravity transcripts registered by its hook). What a session concluded is extracted by a model through
- * a host CLI on this machine (Codex, else Hermes; OBSIDIAN_MEMORY_DIGEST_EXTRACTOR = auto | codex | hermes |
- * off). A second pass then rejects by default what the model proposed; `omem screen` chooses its model.
+ * a host CLI on this machine; `omem extractor` chooses it and the backups for when it fails (default: every CLI
+ * found, moving on when one fails). A second pass then rejects by default what the model proposed; `omem screen`
+ * chooses its model.
  * Without a CLI ("off", or none installed) it picks turns by conclusion words and the local Laya score.
  * Uses the local Laya service when it runs (related notes, near-duplicate checks; the scores and topic
  * grouping of the keyword selection); works without it.
@@ -33,8 +34,9 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { memoryJudgeFromEnv } from "../lib/config.js";
 import { createMemoryRouter } from "../lib/memory-router/router.js";
-import { resolveExtractor, extractSession, EXTRACTORS } from "../lib/memory-router/llm-extract.js";
+import { resolveExtractor, extractSession } from "../lib/memory-router/llm-extract.js";
 import { resolveScreener, readScreenSetting } from "../lib/memory-router/screen.js";
+import { readBackupSetting, readExtractorSetting, specText } from "../lib/memory-router/digest-settings.js";
 import {
   runDigest, acquireDigestLock, claimWaiter, releaseWaiter, nextDigestDelay, DIGEST_IDLE_MS,
   listHeld, fileHeld, discardHeld, digestStats
@@ -127,7 +129,7 @@ export async function waitAndDigest({ digestOnce, queueDir, idleMs = DIGEST_IDLE
 
 function extractorKey(extractor, env) {
   let configStamp = "";
-  if ((extractor.chain ?? [extractor.name]).includes("codex")) {
+  if ((extractor.chain ?? [extractor.name]).some((name) => name.split(":")[0] === "codex")) {
     const file = path.join(env.CODEX_HOME || path.join(os.homedir(), ".codex"), "config.toml");
     try { configStamp = String(fs.statSync(file).mtimeMs); } catch {}
   }
@@ -136,15 +138,21 @@ function extractorKey(extractor, env) {
 
 /** The model extraction for runDigest, or null for the keyword selection (see the header). */
 export function digestExtractor(env = process.env, resolve = resolveExtractor) {
-  const wanted = env.OBSIDIAN_MEMORY_DIGEST_EXTRACTOR?.trim().toLowerCase() || "auto";
-  const extractor = resolve({ preference: EXTRACTORS.includes(wanted) ? wanted : "auto", env });
+  const { preference, model } = readExtractorSetting(env);
+  // Which models failed in this run, shared with the screening step so neither waits for the same one twice.
+  const down = new Map();
+  const extractor = resolve({ preference, model, backup: readBackupSetting(env).list, down, env });
   if (!extractor) return null;
   const label = () => (extractor.model ? `${extractor.name}/${extractor.model}` : extractor.name);
-  const extract = async (session) => ({ ...(await extractSession(session, extractor.run)), extractor: label() });
+  const extract = async (session) => {
+    const result = await extractSession(session, extractor.run);
+    return { ...result, extractor: label(), ...(extractor.fallback ? { fallback: extractor.fallback } : {}) };
+  };
+  extract.down = down;
   // A pause after failures is tied to this setup: another extractor, model or Codex config resumes at once.
-  extract.key = `${extractorKey(extractor, env)}|${readScreenSetting(env).value}`;
+  extract.key = `${extractorKey(extractor, env)}|${readScreenSetting(env).value}|${readBackupSetting(env).list.map(specText).join(",")}`;
   // The screening pass uses the same runner unless another model is chosen (omem screen).
-  extract.runner = { get name() { return extractor.name; }, get model() { return extractor.model; }, run: (prompt, opts) => extractor.run(prompt, opts) };
+  extract.runner = { get name() { return extractor.name; }, get model() { return extractor.model; }, get fallback() { return extractor.fallback ?? null; }, run: (prompt, opts) => extractor.run(prompt, opts) };
   return extract;
 }
 
@@ -152,6 +160,9 @@ async function digestWithLock(args) {
   const release = acquireDigestLock();
   if (!release) return null;
   let router = null;
+  // One session can wait for a main model and its backup in turn: keep the lock fresh throughout.
+  const beat = setInterval(() => { try { release.touch(); } catch {} }, 60 * 1000);
+  beat.unref();
   try {
     const config = configFromEnv();
     const readySessions = args.dryRun ? [] : collectIdleTranscripts({ idleMs: args.force ? 0 : DIGEST_IDLE_MS });
@@ -159,7 +170,7 @@ async function digestWithLock(args) {
     // Background work may wait for the model; a user's turn never does.
     if (router) await router.ensureModelReady({ waitMs: MODEL_WAIT_MS });
     const extract = digestExtractor();
-    const screen = extract ? resolveScreener({ extractor: extract.runner }) : null;
+    const screen = extract ? resolveScreener({ extractor: extract.runner, down: extract.down }) : null;
     return await runDigest({
       force: args.force,
       dryRun: args.dryRun,
@@ -172,6 +183,7 @@ async function digestWithLock(args) {
       embed: router ? (texts, kind) => router.embedTexts(texts, kind) : null
     });
   } finally {
+    clearInterval(beat);
     router?.dispose();
     release();
   }
