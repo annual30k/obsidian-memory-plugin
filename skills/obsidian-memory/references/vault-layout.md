@@ -8,6 +8,7 @@ AGENTS.md
 Home.md
 00-System/
   projects.yaml
+  habits.yaml        (optional: what this user means by their own phrases, `omem habit`)
   templates/
 10-Global/
   preferences.md

@@ -5,13 +5,15 @@ It is not a submodule, runtime service, database, or private extension of an app
 
 ## Release artifact
 
-Each release publishes one immutable `npm pack` archive and a checksum. The archive contains the Plugin entry point, manifests, Skill, references, templates and runtime validation scripts; source tests stay in the GitHub release source tree. It never contains `node_modules`, a Vault, user notes, or another application's source tree.
+Each release publishes one immutable `npm pack` archive and a checksum. The archive contains the Plugin entry point, manifests, Skill, references, templates and runtime validation scripts; the tests are in neither the archive nor the repository; they stay on the maintainer's machine. It never contains `node_modules`, a Vault, user notes, or another application's source tree.
 
 ## Compatibility
 
 Host integrations consume a pinned plugin version and checksum. An application-level adapter may write health- or product-specific facts to the selected Vault project, but must not copy this Plugin's workflow or silently change its Vault configuration.
 
 ## Before a GitHub Release
+
+The tests exist only on the maintainer's machine (`tests/` is git-ignored) and CI cannot run them, so a release must be prepared where `tests/` is present. `npm test` in a checkout without them prints "Nothing was tested" and proves nothing.
 
 1. Confirm that the release remains covered by the repository's MIT License.
 2. Set the version in every manifest with `npm run version:set -- <X.Y.Z>` (tests fail when manifests disagree). If any file in `skills/obsidian-memory/assets/templates/` changed, run `npm run templates:hashes` (it needs the git tags) so `omem templates` recognises Vaults still on the previous templates. Then run `npm run check`, `npm test`, `npm run check:antigravity`, `npm run check:codex`, `hermes plugins validate .` (when Hermes is available), and `npm pack`.

@@ -29,9 +29,6 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Install Python test dependencies
-        run: python -m pip install pyyaml
-
       - name: Verify tag matches package version
         run: |
           TAG="${GITHUB_REF_NAME}"
@@ -41,7 +38,8 @@ jobs:
             exit 1
           fi
 
-      - name: Check, test, and pack tarball
+      # The tests are not in the repository: run `npm test` locally before pushing the tag (RELEASE.md).
+      - name: Check and pack tarball
         run: |
           npm run pack
           (cd dist && sha256sum obsidian-memory-plugin-*.tgz) > dist/SHA256SUMS

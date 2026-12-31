@@ -24,6 +24,7 @@ export const OMEM_COMMANDS = Object.freeze({
   doctor: "doctor.mjs",
   digest: "memory-digest.mjs",
   screen: "screen-model.mjs",
+  habit: "habit-vault.mjs",
   check: "check-vault.mjs"
 });
 
@@ -47,6 +48,7 @@ Capture: omem digest             stage Inbox candidates from finished sessions n
          omem digest --held      findings held for your decision (no project, or another project's)
          omem digest --stats     what became of the digest's candidates
          omem screen [<cli>[:<model>]|same|off]   which model screens what the digest proposes
+Habits:  omem habit              what you mean by your own phrases; add --say <phrase> --means <meaning> [--action], remove <phrase>
 Check:   omem doctor             where each host is installed and which Vault it uses
          omem check [--vault]    read-only Vault health check (templates, links, scale, credentials)
 

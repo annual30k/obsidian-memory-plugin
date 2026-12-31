@@ -1,7 +1,7 @@
 # Plugin tools
 
 Read when a Recall step calls for `omem search`, on a lint request, or after an
-ingest that changed many notes. All three are read-only for the Vault.
+ingest that changed many notes. Those three are read-only for the Vault.
 
 Each tool is an `omem` subcommand (host setup links the command; older
 installs also accept `laya <tool>`). Without the `omem` command, run the script
@@ -54,8 +54,10 @@ missing concepts.
 - `omem inbox discard [<id>...] [--all-pending] [--older-than <days>] [--project <id> | --global] [--prune] [--yes] [--json]`
   Dry-run by default. With `--yes`, atomically changes `status: pending-ingest`
   to `status: discarded` while preserving all other bytes (refuses symlinks and
-  candidates with an existing `raw/raw-<id>.md`). Pass `--prune` with `--yes` to
-  also delete discarded files in that scope and record their `source_hash`.
+  candidates with an existing `raw/raw-<id>.md`). Conditions
+  combine (ids with `--older-than` keep only the old ones). `--prune` with `--yes`
+  also deletes the candidates discarded by this command, and only those, and
+  records their `source_hash`.
 - `omem inbox prune [--vault <path>] [--project <id>] [--global] [--include-archive] [--yes] [--json]`
 
 - Removes Inbox candidates whose frontmatter has `status: discarded` along
@@ -79,3 +81,16 @@ one batch per turn. After an ingest or edit that added or rewrote many notes
 (dozens or more, a migration, a bulk import), tell the user that `omem index`
 builds them all at once. It needs the Laya service and writes only the plugin's
 cache under `~/.laya/cache/`, never the Vault.
+
+## The user's own phrases: `omem habit` (`habit-vault.mjs`)
+
+- `omem habit` lists them; `omem habit add --say "<phrase>" --means "<meaning>"
+  [--action lint|ingest|recall|none]`; `omem habit remove "<phrase>"`.
+- Kept in the Vault (`00-System/habits.yaml`), so each user has their own and every
+  host reads them. When the user says a recorded phrase, as a whole message or one
+  clause of it, the per-turn hint says what they mean.
+- `--action` only when it is one of the four memory operations; otherwise leave it
+  out and put the meaning in `--means`, in the user's words.
+- Record a phrase only from what the user said about it, never from one use of it.
+  Say in one short sentence that it was recorded. Rules and preferences that are not
+  about what a phrase means are captured in the Inbox as usual.

@@ -288,7 +288,7 @@ Claude Code 自带的 auto-memory（`~/.claude/projects/<项目>/memory/`）只�
 
 ## OpenCode 接入
 
-支持 OpenCode 2（在 2.5.1 上测试）。目前**只做查记忆**：你提到以前的事时，给模型加一句提示，让它用 `omem search` 查；不自动记录，也不写 Vault。
+支持 OpenCode 2（在 2.5.1 上测试）。和其他宿主一样能查也能记：你提到以前的事时提示模型用 `omem search` 查；你说“记住……”时提示它写进 inbox；每轮结束后把提问和最终回复放进队列，由后台会话整理挑出值得留的内容。
 
 ```sh
 npm run setup:opencode -- --vault "/absolute/path/to/My Vault" --yes
@@ -298,7 +298,8 @@ npm run setup:opencode -- --uninstall
 - 安装内容：`~/.config/opencode/obsidian-memory-plugin`（本包的副本）、`plugins/obsidian-memory.js`（加载文件）、`obsidian-memory.json`（设置）。重启 OpenCode 后生效，对这个用户的所有 OpenCode 会话有效。更新插件后重新运行一次。
 - 提示跟在你的消息后面，之后每次请求都原样保留，所以不影响模型的提示缓存；界面上看不到。
 - 判断在单独的 Node 进程里做，最多等 4 秒；出错或超时就不加提示，对话照常。`strict` 模式在 OpenCode 里同样放行。
-- 其他 agent 发来的消息、子 agent、没有工具的会话都不加提示。脚本里运行 OpenCode 又不想要提示时，设环境变量 `OBSIDIAN_MEMORY_HINTS=off`。
+- 其他 agent 发来的消息不加提示；子 agent、没有工具的会话既不加提示也不记录。脚本里运行 OpenCode 时，设环境变量 `OBSIDIAN_MEMORY_HINTS=off` 就既不提示也不记录；只想关掉自动记录，设 `OBSIDIAN_MEMORY_AUTO_CAPTURE=off`。
+- OpenCode 不能在回合结束时让模型补一轮，所以“记住……”如果模型没照做，由后台整理把你的原话写成候选。被中断或出错的回合不记录。
 - 某个项目的记忆只允许给部分模型看时：`--project-models "<projectId>=deepseek,qwen"`（按模型名开头匹配，可写多次）。其他模型不会收到这个项目的提示。这只管提示，不是访问控制：模型自己仍能读本机文件。
 
 ## Hermes 接入
@@ -409,6 +410,7 @@ npm run check:antigravity
 记忆用起来以后，还可以这样说：
 
 - “把 inbox 里的候选全部入库” / “做一次知识库巡检”：识别为维护操作，按技能里的入库或巡检规则执行；巡检只读，只报告问题，不改文件。
+- “以后我说健康度就是查知识库”：记住你自己的说法。同一个词每个人的意思不同，所以默认规则里不写死，而是记在你的 Vault（`00-System/habits.yaml`，可以手改），所有宿主共用，也随 Vault 到别的电脑。之后说“健康度”“现在查一下健康度”都按你的意思办；没记过的人不受影响
 - “这条约定已经作废了，新的做法是……”：入库时把旧页面标为 `deprecated: true` 并用 `superseded_by` 指向新页面。旧记录保留作历史，日常回忆不再把它当现行依据。
 - “之前那个审批人不在岗的处理办法是什么”这类换了说法的提问：Agent 先用 `rg` 搜原词，搜不到再用 `omem search`，只读命中的那一节。
 - 入库或丢弃后的候选移到 `inbox/archive/YYYY-MM/`；会话整理查重时会连归档一起查，不会把同一条结论再整理一遍。被丢弃（`status: discarded`）的候选可用 `omem inbox prune` 彻底清掉。
@@ -420,6 +422,9 @@ npm run check:antigravity
 | `omem search "<提问>" --cwd <项目目录>` | 在当前项目和 Global 的笔记里检索，返回 `文件:起止行号`、`##` 节标题和摘要；默认跳过已废除笔记 | 不需要：没有服务时只做词法检索，有服务时加上语义检索 |
 | `omem index` | 一次补齐所有笔记的向量，适合迁移或大批导入之后运行（几十篇笔记只要几秒） | 需要 |
 | `omem check --vault <路径>` | 只读巡检：模板、断链、废除链接、规模预警、代码漂移、缺核心字段、明文凭据 | 不需要 |
+| `omem habit` | 你自己的说法是什么意思：列出；`add --say "健康度" --means "检查知识库的健康度" --action lint` 记一条，`remove "健康度"` 删一条 | 不需要 |
+| `omem inbox review` | 列出待审候选，标出冲突、可能重复、放了太久的；只读 | 不需要 |
+| `omem inbox discard <id>…` | 把选中的待审候选标为丢弃（也可用 `--all-pending`、`--older-than <天数>`，条件叠加）；默认只预览，`--yes` 才执行，加 `--prune` 同时删除这几条的文件 | 不需要 |
 | `omem inbox prune` | 清理 `status: discarded` 的 Inbox 候选及其 `inbox/assets/` 目录；默认只预览，加 `--yes` 才删除，可用 `--project <id>`、`--global` 缩小范围，`--include-archive` 连归档一起扫；被清理的自动整理候选会记下来源指纹，后台整理不会再提取同一条 | 不需要 |
 | `omem export` | 把 Vault 和你的 Laya 标注、判断头打成一个文件，带到另一台电脑（见下节） | 不需要 |
 | `omem import <文件>` | 把导出包合并进本机 Vault；默认只预演，加 `--yes` 才写入 | 不需要 |
@@ -563,11 +568,8 @@ npm run check
 npm run check:antigravity
 npm run check:codex
 npm run check:vault -- --vault /path/to/vault
-npm run laya:eval
-npm test
+npm run laya:eval -- --data my-prompts.jsonl
 npm pack
-node tests/openclaw-smoke.mjs obsidian-memory-plugin-0.24.1.tgz
-node tests/host-package-smoke.mjs obsidian-memory-plugin-0.24.1.tgz
 openclaw plugins inspect obsidian-memory-plugin --runtime --json
 openclaw skills --agent main info obsidian-memory
 openclaw skills --agent main info obsidian-cli
@@ -579,9 +581,8 @@ openclaw skills --agent main info defuddle
 
 - `npm run check:vault -- --vault <path>`：对目标 Obsidian Vault 进行只读健康自检，检查内置模板对齐情况、死链/失效双链、`00-System/projects.yaml` 规范、`superseded_by` 与子索引链接、规模预警、引用的代码文件是否还在、笔记是否缺核心 frontmatter 字段，以及明文敏感凭据泄露风险。
 - 只有本包的代码/文件验证不等于真实记忆闭环成功。
-- 单元验证覆盖配置、Hook、引用可达性和模板字段契约。隔离 smoke 验证
-  tarball 在 OpenClaw 中加载，并逐文件对比其内置 Skill、参考和模板；
-  不连接真实 Vault。真实对话用例见源码中的 `tests/skill-scenarios.md`。
+- 测试文件可能引用真实提示词和项目名，只保存在维护者本机，不随仓库发布；
+  仓库里的 CI 只检查语法、各宿主清单和打包内容。
 - Plugin Skill 可能被同名全局/工作区版本覆盖，检查实际加载来源，不删除别人的技能。
 - 外部技能缺失：核对完整上游清单，补齐所有缺失成员；不要只安装当前操作
   会调用的两个技能，也不要固定假设安装目录。任何一项不可用都应在全套
@@ -720,9 +721,9 @@ Laya 只看提示文本，不知道 Vault 里已经有哪些笔记。插件会�
 分两条路（详见 [ARCHITECTURE.md](ARCHITECTURE.md#写入由谁决定)）：
 
 - **显式要求**（"记住……""记一下这个坑"）：回合内同步完成，agent 按 Skill 写 inbox 候选。OpenClaw / Codex / Claude Code 在回合结束时检查 inbox 里有没有这一轮新写或更新的候选，没有就要求模型补一轮（每次请求最多一次）。回合结束时仍没写入的（agent 没照做，或 Antigravity / Hermes 这类没有回合结束控制的宿主），由后台整理把你的原话写成候选，不会丢。
-- **自动暂存**（`autoCapture: "digest"`，默认）：回合结束时钩子只把本轮提问和最终回复（≥ 200 字，脱敏后）追加到本地队列，不调用模型、不让你等。会话空闲 20 分钟后，后台的会话整理把整个会话交给本机的一个大模型 CLI（优先已登录的 Codex，用你在 Codex 里配置的模型；没有就用 Hermes。macOS 用 Codex 应用自带的 CLI，Windows / Linux 用 PATH 里的 `codex` / `hermes`（npm 安装的 `.cmd` 也可以），`CODEX_BIN` / `HERMES_BIN` 可指定路径），由它挑出以后的会话还用得上、代码里又看不出来的内容：决策和原因、你定下的做法、你本人的偏好、环境事实，只在会反复踩到时才记技术坑；进度汇报、普通 bug 修复、你的提问本身都不记。每个会话最多 3～5 条（按会话长度），每条是一句能独立看懂的陈述加会话里的原话证据，标 `origin: auto-digest`。调用在后台进行（每个会话约 10～30 秒），关闭钩子和插件、不留会话记录；失败时保留队列下次重试。本机两个 CLI 都没有时，退回按结论词和 Laya 分选轮次的旧办法（原话证据，质量明显较差，`npm run doctor` 会提示）。你不再聊天也会整理（后台等待进程），下一轮 agent 会用一句话告诉你暂存了几条；`npm run doctor` 能看到队列积压和上次整理时间。OpenClaw 的定时任务、心跳和模型报错的回合不入队。Vault 未初始化、项目 `rules.md` 里写了 `no-auto-capture`、含凭据时都不写；项目内容不会进 Global。**会话没有对应项目时不猜范围**：结论先放在 Vault 之外的暂存区，下一轮 agent 会问你归到哪个项目、Global 还是丢弃（关于你本人的偏好，如"我对花生过敏"，直接进 Global）；30 天未处理自动过期。五个宿主都覆盖：Codex 和 Claude Code `Stop`、OpenClaw `agent_end`、Hermes `post_llm_call`、Antigravity 在下一轮开始时补记上一轮、会话空闲后从会话记录补记最后一轮。
+- **自动暂存**（`autoCapture: "digest"`，默认）：回合结束时钩子只把本轮提问和最终回复（≥ 200 字，脱敏后）追加到本地队列，不调用模型、不让你等。会话空闲 20 分钟后，后台的会话整理把整个会话交给本机的一个大模型 CLI（优先已登录的 Codex，用你在 Codex 里配置的模型；没有就用 Hermes。macOS 用 Codex 应用自带的 CLI，Windows / Linux 用 PATH 里的 `codex` / `hermes`（npm 安装的 `.cmd` 也可以），`CODEX_BIN` / `HERMES_BIN` 可指定路径），由它挑出以后的会话还用得上、代码里又看不出来的内容：决策和原因、你定下的做法、你本人的偏好、环境事实，只在会反复踩到时才记技术坑；进度汇报、普通 bug 修复、你的提问本身都不记。每个会话最多 3～5 条（按会话长度），每条是一句能独立看懂的陈述加会话里的原话证据，标 `origin: auto-digest`。调用在后台进行（每个会话约 10～30 秒），关闭钩子和插件、不留会话记录；失败时保留队列下次重试。本机两个 CLI 都没有时，退回按结论词和 Laya 分选轮次的旧办法（原话证据，质量明显较差，`npm run doctor` 会提示）。你不再聊天也会整理（后台等待进程），下一轮 agent 会用一句话告诉你暂存了几条；`npm run doctor` 能看到队列积压和上次整理时间。OpenClaw 的定时任务、心跳和模型报错的回合不入队。Vault 未初始化、项目 `rules.md` 里写了 `no-auto-capture`、含凭据时都不写；项目内容不会进 Global。**会话没有对应项目时不猜范围**：结论先放在 Vault 之外的暂存区，下一轮 agent 会问你归到哪个项目、Global 还是丢弃（关于你本人的偏好，如"我对花生过敏"，直接进 Global）；30 天未处理自动过期。六个宿主都覆盖：Codex 和 Claude Code `Stop`、OpenClaw `agent_end`、Hermes `post_llm_call`、OpenCode `session.execution.succeeded`、Antigravity 在下一轮开始时补记上一轮、会话空闲后从会话记录补记最后一轮。
 - **按结论归项目**：整理时模型拿到 `projects.yaml` 里的项目清单（id、代码目录名、仓库名、可选的 `description`），给每条结论标上它讲的是哪个项目。普通会话照旧归当前目录的项目；只有某条结论明确属于另一个已登记项目（会话操作了那个项目的代码、服务器或部署，或点了它的名）时，不会自动写过去，而是放进暂存区等你确认，并附上建议的项目。模型也会看到各项目 inbox 里还没处理的候选标题，同一件事换个说法也不再重复记。另一个 agent 发进会话的消息（如 Orca bot 之间的 `──── From: … ────` 交接、提问、状态汇报）会标成"其他 agent 的消息"交给模型，不当作你的原话，也不会被当成你的长期规则暂存。Orca 在消息前注入的 `[Orca: …]` 说明块、bot 人设更新时重发的整份 SOUL.md 会先去掉；Orca 定时发给 bot 的只读巡检（"Look around: …"）和新 bot 的首次设置不是你的对话，不入队。这些识别靠匹配宿主固定的写法，所以有两层兜底：整理模型被告知夹在消息里的人设、配置和宿主说明不是你的话；剥完后行首仍留着这类痕迹（如 `[Orca: `）时只记下标记和时间（不记内容），`npm run doctor` 会提示"宿主可能改了格式"。"暂存了几条""有几条等你决定"这类提醒只说一次，所以只在你自己发的消息里带出，不会被 bot 之间的交接消息领走。
-- **只记长期记忆，不当记事本**：三条规则和接了多少个 bot 无关。① 你一句话都没说的会话（只有 bot 之间交接、自动任务）只可能留下一条会反复踩到的坑；你的决定在你说话的那场会话里已经记过，转述不再重复记。② 没有开下面的筛查时（或没有可用的模型 CLI），一个 inbox 里待审的自动候选达到 10 条后，只再收引用了你原话（代码核对过原话确实在你的提问里）的决定、做法、偏好，以及你说"记住"的，其余直接放弃，下一轮会提醒你审一下 inbox；过了筛查的内容不受这个上限限制。③ 模型能看到相关项目 wiki 里已有的页面标题，已经写进知识库的不再提。④ 提取出来的结果还要过一遍**默认拒绝的筛查**：说不清"忘了会出什么错"的不写（只在日志里计数）；"做成了什么样"、界面细节、一次性排查都不算记忆。和某条待审候选同一主题的，追加到那一条里（以较新的说法为准），不另开新条目。
+- **只记长期记忆，不当记事本**：三条规则和接了多少个 bot 无关。① 你一句话都没说的会话（只有 bot 之间交接、自动任务）只可能留下一条会反复踩到的坑；你的决定在你说话的那场会话里已经记过，转述不再重复记。② inbox 不设上限，不会因为积压丢掉内容；某个 inbox 待审满 20 条时，agent 会在回复末尾告诉你哪里积压了多少条，并提出陪你逐条筛选入库或丢弃（每个 inbox 每天最多提醒一次）。③ 模型能看到相关项目 wiki 里已有的页面标题，已经写进知识库的不再提。④ 提取出来的结果还要过一遍**默认拒绝的筛查**：说不清"忘了会出什么错"的不写（只在日志里计数）；做了什么、做成什么样、只跟眼前这件事有关的都不算记忆。提取和筛查用同一套默认标准（`MEMORY_RULES`），只讲通用原则，不针对某个行业、项目或个人。和某条待审候选同一主题的，追加到那一条里（以较新的说法为准），不另开新条目。
 
   筛查用哪个模型由你定，设一次，所有宿主的整理都读它：
 
@@ -818,8 +819,8 @@ npm run laya:eval -- --data ~/.laya/labels.jsonl --vault ~/Obsidian/Workspace   
 
 Laya 的零样本提问分不清"通用问题"和"关于你自己工作的问题"（两者用词往往相同）。`npm run laya:train` 在同一个 Laya 编码器上训练一个小的逻辑回归层（句向量 + 零样本分数），用分层交叉验证选正则强度，报告的都是未参与拟合的折外指标；服务启动时加载它来替代零样本分数，推理只多一次向量计算。
 
-- 加载顺序：`LAYA_RECALL_HEAD` → `~/.laya/recall-head.json`（用你自己的标注训练）→ 插件自带的 `lib/laya-service/recall-head.json`（只用仓库内的公开 fixtures 训练）。设 `LAYA_RECALL_HEAD=off` 回到零样本；模型不匹配或文件损坏时自动回退。`laya status` 显示当前使用的是哪个。
-- 训练数据：`tests/fixtures/laya-recall-*.jsonl` 加 `~/.laya/labels*.jsonl`（`npm run laya:label` 的标注）。有真实标注时，阈值按真实提示的分布选择（真实流量里需要记忆的提示通常只有百分之几）。
+- 加载顺序：`LAYA_RECALL_HEAD` → `~/.laya/recall-head.json`（用你自己的标注训练）→ 插件自带的 `lib/laya-service/recall-head.json`（用维护者本机的标注集训练，文件里只有权重，不含提示词）。设 `LAYA_RECALL_HEAD=off` 回到零样本；模型不匹配或文件损坏时自动回退。`laya status` 显示当前使用的是哪个。
+- 训练数据：`~/.laya/labels*.jsonl`（`npm run laya:label` 的标注），也可以用 `--data` 另外指定；至少需要 40 条，其中两类各 10 条。有真实标注时，阈值按真实提示的分布选择（真实流量里需要记忆的提示通常只有百分之几）。
 - 训练后重启服务：`laya stop && laya start`。
 
 ```sh
@@ -863,12 +864,12 @@ node scripts/eval-laya.mjs --data my-prompts.jsonl --json
 完整的端到端验证与性能基准（服务启动、首次加载、热推理、空闲卸载后重载、四个宿主适配层 off/auto 对比、有无 Laya 的准确率）：
 
 ```sh
-npm run laya:bench            # 真实模型；启动一个独立的临时实例，不影响 ~/.laya 下正在运行的服务
-node scripts/bench-laya.mjs --idle 20 --warm 20 --json
-node scripts/bench-laya.mjs --backend mock --mock-load-delay 1.5   # 无模型，仅验证机制
+npm run laya:bench -- --data my-prompts.jsonl   # 真实模型；启动一个独立的临时实例，不影响 ~/.laya 下正在运行的服务
+node scripts/bench-laya.mjs --data my-prompts.jsonl --idle 20 --warm 20 --json
+node scripts/bench-laya.mjs --data my-prompts.jsonl --backend mock --mock-load-delay 1.5   # 无模型，仅验证机制
 ```
 
-脚本只把提示发给本机 Laya 服务，输出 Fast-Path / Laya / 降级各自的数量、端到端 precision / recall / F1，以及 Laya 单独的阈值扫描和最佳 F1 阈值。自带的 `tests/fixtures/laya-recall-eval.jsonl` 只是起点，用自己的真实提示标注效果最好。Laya 未应答时脚本以退出码 2 结束。
+脚本只把提示发给本机 Laya 服务，输出 Fast-Path / Laya / 降级各自的数量、端到端 precision / recall / F1，以及 Laya 单独的阈值扫描和最佳 F1 阈值。仓库不附带标注集，用 `--data` 指定自己标注的提示（JSON Lines，每行 `{"text": "...", "recall": true}`）。Laya 未应答时脚本以退出码 2 结束。
 
 ### 四大宿主原生前置 Hook 与优雅降级支持矩阵 (v0.6.0)
 

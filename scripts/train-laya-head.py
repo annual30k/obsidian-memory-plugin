@@ -11,7 +11,7 @@ Model:    L2-regularised logistic regression (numpy only). The regularisation st
 Output:   a JSON head the Laya service loads at start (see lib/laya-service/service.py).
 
 Run (from the plugin folder):
-  npm run laya:train                                   # bundled fixtures + ~/.laya/labels*.jsonl -> ~/.laya/recall-head.json
+  npm run laya:train                                   # ~/.laya/labels*.jsonl (+ local fixtures) -> ~/.laya/recall-head.json
   npm run laya:train -- --data extra.jsonl --test blind.jsonl --out ~/.laya/recall-head.json
 
 Everything runs locally; prompts never leave the machine and are not stored in the head.
@@ -223,7 +223,7 @@ def logit(v: float) -> float:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--data", action="append", help="labelled JSONL (repeatable); default: bundled fixtures")
+    parser.add_argument("--data", action="append", help="labelled JSONL (repeatable); default: tests/fixtures where present (not in the repository)")
     parser.add_argument("--labels", default=str(LAYA_HOME), help="directory with your labels*.jsonl (added if present; '' to skip)")
     parser.add_argument("--test", action="append", help="blind JSONL scored once with the final head (never used for fitting)")
     parser.add_argument("--folds", type=int, default=5)

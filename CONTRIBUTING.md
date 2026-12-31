@@ -6,12 +6,13 @@ Thank you for improving Obsidian Memory Plugin.
 
 1. Keep changes scoped to this standalone plugin; do not add a Vault, user notes,
    credentials, or copies of the external `kepano/obsidian-skills` dependency.
-2. Update documentation and tests for behavior changes.
-3. Run the full local verification suite:
+2. Update documentation for behavior changes. The tests are kept on the maintainer's machine,
+   not in this repository, because they can quote real prompts and project names; describe in the
+   pull request how you checked the change.
+3. Run the checks:
 
    ```sh
    npm run check
-   npm test
    npm run check:codex
    npm pack --dry-run
    ```

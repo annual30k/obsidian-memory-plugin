@@ -4,13 +4,13 @@
  *
  * Requires a running Laya service (`npm run laya:start`). Prompts are sent only to
  * that local service. Usage:
- *   npm run laya:eval
+ *   npm run laya:eval -- --data my-prompts.jsonl
  *   node scripts/eval-laya.mjs --data my-prompts.jsonl --json
  *
  * Dataset: JSON Lines, one object per line: {"text": "...", "recall": true|false}, optionally with
  * "label": "recall" | "capture" | "none" | "context". "context" rows (undecidable from the prompt alone)
  * are left out; "capture" counts as a turn that uses memory.
- * Label your own real prompts for the best signal; the bundled set is only a starting point.
+ * Label your own real prompts; the default set exists only on the maintainer's machine.
  */
 
 import { existsSync, readFileSync, realpathSync } from "node:fs";
@@ -154,7 +154,7 @@ export async function runEval(argv = process.argv.slice(2), { stdout = process.s
     return 0;
   }
   if (!existsSync(args.data)) {
-    stdout.write(`Dataset not found: ${args.data}\n`);
+    stdout.write(`Dataset not found: ${args.data}\nPass your own labelled prompts with --data <file.jsonl>, one {"text": "...", "recall": true|false} per line.\n`);
     return 2;
   }
   const dataset = loadDataset(args.data);

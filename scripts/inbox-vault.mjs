@@ -95,9 +95,9 @@ export function formatReviewReport(res) {
   return lines.join("\n") + "\n";
 }
 
-export function formatDiscardReport(res, pruneRes = null) {
+export function formatDiscardReport(res, pruneRes = null, { prune = false } = {}) {
   const lines = [];
-  const verb = res.applied ? "Discarded" : "Would discard";
+  const verb = res.applied ? "Discarded" : (prune ? "Would discard and delete" : "Would discard");
   lines.push(`Vault: ${res.vaultPath}`);
   if (res.discarded.length === 0) {
     lines.push("No matching pending-ingest candidates found.");
@@ -117,7 +117,9 @@ export function formatDiscardReport(res, pruneRes = null) {
   if (pruneRes) {
     lines.push(`Pruned: deleted=${pruneRes.summary.deletedCount}, assets=${pruneRes.summary.deletedAssetsCount}, recorded_hashes=${pruneRes.recordedHashes}`);
   } else if (!res.applied && res.discarded.length > 0) {
-    lines.push("Dry run: pass --yes to mark discarded (add --prune to also remove files).");
+    lines.push(prune
+      ? "Dry run: pass --yes to delete these files and their inbox/assets/<id>/ folders. This cannot be undone."
+      : "Dry run: pass --yes to mark discarded (add --prune to also remove files).");
   } else if (res.applied && res.discarded.length > 0) {
     lines.push("Run `omem inbox prune` to preview deletion.");
   }
@@ -219,7 +221,7 @@ export function main(argv = process.argv.slice(2), out = process.stdout, err = p
       pruneRes = pruneInbox(vaultPath, {
         projectId: opts.projectId,
         global: opts.global,
-        includeArchive: opts.includeArchive,
+        only: res.discarded.map((item) => item.rel),
         apply: true,
         stateDir: deps.stateDir
       });
@@ -227,7 +229,7 @@ export function main(argv = process.argv.slice(2), out = process.stdout, err = p
         (deps.autoSync ?? maybeAutoSync)({ vaultPath: pruneRes.vaultPath, force: true });
       }
     }
-    out.write(opts.json ? JSON.stringify(pruneRes ? { ...res, pruned: pruneRes } : res, null, 2) + "\n" : formatDiscardReport(res, pruneRes));
+    out.write(opts.json ? JSON.stringify(pruneRes ? { ...res, pruned: pruneRes } : res, null, 2) + "\n" : formatDiscardReport(res, pruneRes, { prune: opts.prune }));
     return 0;
   }
 

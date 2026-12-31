@@ -7,7 +7,8 @@
  * --data: JSON Lines {"text": "...", "recall": true|false, "projectId": "<id>"|null}
  *   recall:true  = a prompt the Vault has a note for (should match)
  *   recall:false = a prompt that should not pull notes
- * The bundled general negatives (tests/fixtures/laya-recall-*.jsonl, recall:false) are always added.
+ * The general negatives (tests/fixtures/laya-recall-*.jsonl, recall:false) are added where they exist
+ * (the maintainer's machine; the repository does not include them).
  */
 import { readFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
@@ -32,7 +33,7 @@ const rows = [];
 if (opt("--data")) rows.push(...loadJsonl(resolve(expand(opt("--data")))).map((r) => ({ ...r, set: r.recall ? "vault+" : (r.hard ? "hard-" : "local-") })));
 for (const f of ["laya-recall-eval.jsonl", "laya-recall-holdout.jsonl"]) {
   const file = fileURLToPath(new URL(`../tests/fixtures/${f}`, import.meta.url));
-  for (const r of loadJsonl(file)) if (!r.recall) rows.push({ ...r, projectId: project, set: "general-" });
+  if (existsSync(file)) for (const r of loadJsonl(file)) if (!r.recall) rows.push({ ...r, projectId: project, set: "general-" });
 }
 
 const t0 = performance.now();

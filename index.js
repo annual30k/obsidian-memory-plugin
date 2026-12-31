@@ -34,7 +34,7 @@ export function lastExchange(messages) {
   return { prompt: "", reply: reply ?? "" };
 }
 import { createMemoryRouter } from "./lib/memory-router/router.js";
-import { evaluateFastPath } from "./lib/memory-router/fast-path.js";
+import { evaluateTurn, readHabits } from "./lib/memory-router/habits.js";
 import { enrichDecision } from "./lib/memory-router/turn-context.js";
 
 const CACHE_TTL_MS = 30000;
@@ -193,7 +193,7 @@ export function createOpenClawPlugin(options = {}) {
             projectId: agentConfig.projectId ?? null
           };
 
-          const fast = evaluateFastPath(text);
+          const fast = evaluateTurn(text, readHabits(agentConfig.vaultPath));
           if (fast.action !== "consult_laya") {
             const maintenanceRecommended = Boolean(fast.maintenanceRecommended);
             const decision = {
@@ -202,6 +202,8 @@ export function createOpenClawPlugin(options = {}) {
               captureCategory: fast.captureCategory ?? null,
               captureKind: (!maintenanceRecommended && fast.captureRecommended && memoryJudge.proactiveCapture !== false) ? "explicit" : null,
               ...(maintenanceRecommended ? { maintenanceRecommended: true, maintenanceKind: fast.maintenanceKind ?? "ingest" } : {}),
+              ...(fast.habit ? { habit: fast.habit } : {}),
+              ...(fast.habitStated ? { habitStated: true } : {}),
               scope: fast.scope ?? "project",
               blocked: false,
               reason: fast.reason,
@@ -341,7 +343,7 @@ export function createOpenClawPlugin(options = {}) {
             }
 
             // Cache miss: Gatekeeper independently re-evaluates to guarantee fail-closed
-            const fast = evaluateFastPath(text);
+            const fast = evaluateTurn(text, readHabits(agentConfig.vaultPath));
             if (fast.action !== "consult_laya") {
               return;
             }

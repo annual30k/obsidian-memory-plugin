@@ -61,6 +61,7 @@ function parseArgs(argv) {
     else if (a === "--json") args.json = true;
     else if (a === "--keep") args.keep = true;
     else if (a === "--no-preload") args.preload = false;
+    else if (a === "--data" && argv[i + 1]) args.data = path.resolve(argv[++i]);
     else if (a === "--vault" && argv[i + 1]) args.vault = path.resolve(argv[++i]);
   }
   return args;
@@ -219,6 +220,8 @@ async function waitForUnload(client, idleSeconds) {
 
 export async function runBench(argv = process.argv.slice(2)) {
   const args = parseArgs(argv);
+  const dataFile = args.data ?? DATASET;
+  if (!existsSync(dataFile)) throw new Error(`Labelled prompts not found: ${dataFile}. The repository does not include them; pass your own with --data <file.jsonl>.`);
   BENCH_VAULT = args.vault ?? null;
   const log = (s) => { if (!args.json) process.stdout.write(s + "\n"); };
   const home = mkdtempSync(path.join(process.platform === "win32" ? os.tmpdir() : "/tmp", "laya-bench-"));
@@ -251,7 +254,7 @@ export async function runBench(argv = process.argv.slice(2)) {
     log(`  first inference ${round(first.ms)} ms -> model_status=${afterFirst.modelStatus}`);
 
     // 2. Warm inference
-    const dataset = loadDataset(DATASET);
+    const dataset = loadDataset(dataFile);
     const warm = [];
     for (let i = 0; i < args.warm; i++) warm.push((await timedJudge(svc.client, dataset[i % dataset.length].text)).ms);
     report.warmInference = stats(warm);

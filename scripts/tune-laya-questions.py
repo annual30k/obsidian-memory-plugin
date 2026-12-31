@@ -199,6 +199,11 @@ def main() -> int:
     parser.add_argument("--holdout", action="append", help="holdout JSONL (repeatable; default: laya-recall-holdout.jsonl)")
     args = parser.parse_args()
 
+    missing = [str(p) for p in (args.tune or [TUNE]) + (args.holdout or [HOLDOUT]) if not Path(p).exists()]
+    if missing:
+        print("Labelled prompts not found: " + ", ".join(missing))
+        print("The repository does not include them; pass your own with --tune and --holdout.")
+        return 2
     tune, holdout = load_rows(args.tune or [TUNE]), load_rows(args.holdout or [HOLDOUT])
     t0 = time.perf_counter()
     agent, backend = load_agent(args.backend, args.model)

@@ -11,3 +11,6 @@ bench-result*.json
 eval-*.json
 laya-tune-result.json
 .local/
+
+# Tests stay on the maintainer's machine: they can quote real prompts, project names and paths.
+/tests/

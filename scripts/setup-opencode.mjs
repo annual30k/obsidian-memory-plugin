@@ -80,13 +80,15 @@ function parseArgs(args) {
 const HELP = `Usage: node scripts/setup-opencode.mjs [--vault <absolute-path>] [--project-models <projectId>=<model,...>]
                                        [--yes] [--dry-run] [--uninstall]
 
-Adds per-turn memory lookup hints to OpenCode 2 for this user: a copy of this package in
+Adds long-term memory to OpenCode 2 for this user (lookup and save hints each turn, automatic capture of finished
+sessions as on the other hosts): a copy of this package in
 ~/.config/opencode/${OPENCODE_PACKAGE_DIR}, a small loader in ~/.config/opencode/plugins/${OPENCODE_LOADER}
-and the settings in ~/.config/opencode/obsidian-memory.json. Recall only: nothing is captured automatically.
+and the settings in ~/.config/opencode/obsidian-memory.json. OBSIDIAN_MEMORY_AUTO_CAPTURE=off turns the capture off.
 
 --project-models limits a project's notes to models whose name starts with one of the given words
 (repeatable, kept on later runs), e.g. --project-models internal-1a2b3c4d=deepseek,qwen
-Set OBSIDIAN_MEMORY_HINTS=off for a single OpenCode process that should get no hints.
+Set OBSIDIAN_MEMORY_HINTS=off for a single OpenCode process that should get no hints
+and leave no memory.
 `;
 
 export async function runSetup(args, { input = process.stdin, output = process.stdout, env = process.env, source = PACKAGE_ROOT } = {}) {
@@ -114,7 +116,7 @@ export async function runSetup(args, { input = process.stdin, output = process.s
     const previous = existsSync(settingsPath) ? parseSettings(JSON.parse(readFileSync(settingsPath, "utf8"))) : parseSettings(null);
     const settings = { vaultPath, command: "omem", projectModels: { ...previous.projectModels, ...options.projectModels } };
     if (options.dryRun) { output.write(`${loader}\n${packageDir}\n${settingsPath}\n${JSON.stringify(settings, null, 2)}\n`); return; }
-    if (!(await confirmed("Turn on memory lookup hints for every OpenCode session of this user? [y/N] "))) { output.write("No files changed.\n"); return; }
+    if (!(await confirmed("Turn on memory hints and automatic capture for every OpenCode session of this user? [y/N] "))) { output.write("No files changed.\n"); return; }
     mkdirSync(dirname(loader), { recursive: true });
     installPackage(configDir, source);
     // The hint names a command. Keep an `omem` that works (another host's setup linked it); else link this copy's.
