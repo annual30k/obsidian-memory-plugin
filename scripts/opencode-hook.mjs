@@ -17,10 +17,6 @@ import { buildLayaActionNotice, HINT_PREFIX } from "../lib/prompt.js";
 import { enqueueTurnEnd } from "../lib/memory-router/turn-context.js";
 import { readSettings } from "../lib/opencode-settings.js";
 
-// Orca repeats the whole earlier chat in one message when a chat moves to another agent; the old requests in
-// it would be judged as if the user had just made them.
-const CARRIED_OVER = /^\s*\[Conversation context carried over from an earlier agent\b/u;
-
 const SKILL_FILE = fileURLToPath(new URL("../skills/obsidian-memory/SKILL.md", import.meta.url));
 const PROJECT_ID = /^[^\s"'`$\\/<>\u0000-\u001f\u007f]{1,128}$/u;
 const projectOf = (note) => /^20-Projects\/([^/]+)\//u.exec(note)?.[1] ?? null;
@@ -83,8 +79,7 @@ export function turnEnd(payload, { env = process.env, settings = readSettings({ 
   if (config.mode === "off" || config.proactiveCapture === false || config.autoCapture !== "digest") return false;
   const { prompt, reply, session_id: sessionKey, cwd } = payload;
   if (typeof prompt !== "string" || !prompt.trim() || typeof reply !== "string" || !reply.trim() || typeof sessionKey !== "string" || !sessionKey) return false;
-  // The earlier chat was already read where it took place.
-  if (CARRIED_OVER.test(prompt)) return false;
+  if (isSystemMessage(prompt)) return false;
   const vaultPath = env.OBSIDIAN_MEMORY_VAULT?.trim() || settings.vaultPath || resolveVaultPath({ env });
   if (!vaultPath) return false;
   return Boolean(enqueue({ host: "opencode", sessionKey, assistantText: reply, prompt, turn: { vaultPath, ...(typeof cwd === "string" && cwd ? { cwd } : {}) }, env }));
@@ -92,7 +87,7 @@ export function turnEnd(payload, { env = process.env, settings = readSettings({ 
 
 export async function evaluate(payload, { env = process.env, settings = readSettings({ env }), createRouter = createMemoryRouter } = {}) {
   const prompt = typeof payload?.prompt === "string" ? payload.prompt.trim() : "";
-  if (!prompt || CARRIED_OVER.test(prompt) || isSystemMessage(prompt) || isAgentMessage(prompt)) return null;
+  if (!prompt || isSystemMessage(prompt) || isAgentMessage(prompt)) return null;
   const vaultPath = env.OBSIDIAN_MEMORY_VAULT?.trim() || settings.vaultPath || resolveVaultPath({ env });
   if (!vaultPath) return null;
   const router = createRouter(memoryJudgeFromEnv(env), { useCache: true, env });
