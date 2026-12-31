@@ -98,7 +98,8 @@ cache under `~/.laya/cache/`, never the Vault.
 ## Models of the session digest: `omem extractor` (`extractor-model.mjs`)
 
 - `omem extractor` shows the main model, the backups and the CLIs on this machine;
-  `omem extractor <cli>[:<model>] | auto | off`; `--backup <cli>[:<model>][,…] | none`.
+  `omem extractor <cli>[:<model>] | auto | off`; `--backup <cli>[:<model>][,…] | none`;
+  `--check` asks each chosen model one made-up question. Antigravity models: `agy models`.
 - A backup is used only when the main model fails, for extraction and screening. It spends
   that CLI's quota and sends it the session text, so set one only when the user names it.
 - "The digest keeps failing": run `omem doctor` for the reason first (quota, login, network).
