@@ -16,34 +16,27 @@ Host integrations consume a pinned plugin version and checksum. An application-l
 The tests exist only on the maintainer's machine (`tests/` is git-ignored) and CI cannot run them, so a release must be prepared where `tests/` is present. `npm test` in a checkout without them prints "Nothing was tested" and proves nothing.
 
 1. Confirm that the release remains covered by the repository's MIT License.
-2. Set the version in every manifest with `npm run version:set -- <X.Y.Z>` (tests fail when manifests disagree). If any file in `skills/obsidian-memory/assets/templates/` changed, run `npm run templates:hashes` (it needs the git tags) so `omem templates` recognises Vaults still on the previous templates. Then run `npm run check`, `npm test`, `npm run check:antigravity`, `npm run check:codex`, `hermes plugins validate .` (when Hermes is available), and `npm pack`.
-3. Publish the generated archive, SHA-256 checksum, release notes, and host compatibility matrix together.
-4. Run `node tests/host-package-smoke.mjs <archive.tgz>` and `node tests/openclaw-smoke.mjs <archive.tgz>` against that exact archive. These cover packaged Antigravity, Codex and Hermes entrypoints, the shared Skill, and isolated OpenClaw host loading; they do not prove model behavior. In an isolated `CODEX_HOME`, also add this repository as a Marketplace and install `obsidian-memory@obsidian-memory` after the release commit is public; verify the installed version matches the tag.
-5. For memory behavior changes, run the relevant isolated, synthetic-Vault conversations in `tests/skill-scenarios.md` on the intended host/model. Record the observed recall, provenance, scope, writes and latency; passing unit and package tests alone is not proof of agent behavior.
+2. Set the version in every manifest with `npm run version:set -- <X.Y.Z>` (tests fail when manifests disagree). If any file in `skills/obsidian-memory/assets/templates/` changed, run `npm run templates:hashes` (it needs the git tags) so `omem templates` recognises Vaults still on the previous templates. Then run `npm run check`, `npm test`, `npm run check:antigravity`, `npm run check:codex`, `npm run check:claude`, `hermes plugins validate .` (when Hermes is available), and `npm run pack` (writes the archive to `dist/`).
+3. Run `node tests/host-package-smoke.mjs <archive.tgz>` and `node tests/openclaw-smoke.mjs <archive.tgz>` against that exact archive. These cover packaged Antigravity, Codex and Hermes entrypoints, the shared Skill, and isolated OpenClaw host loading; they do not prove model behavior. In an isolated `CODEX_HOME`, also add this repository as a Marketplace and install `obsidian-memory@obsidian-memory` after the release commit is public; verify the installed version matches the tag.
+4. For memory behavior changes, run the relevant isolated, synthetic-Vault conversations in `tests/skill-scenarios.md` on the intended host/model. Record the observed recall, provenance, scope, writes and latency; passing unit and package tests alone is not proof of agent behavior.
 
-## GitHub Release Publishing & Title Conventions
+## Publishing the GitHub Release
 
-Whenever publishing a new release, the following rules **MUST ALWAYS** be followed:
+Pushing a `v<X.Y.Z>` tag publishes the release. Pushing `main` does not, and a tag is pushed only when the maintainer has asked for a release.
 
-1. **Atomic Release (同步创建 GitHub Release)**:
-   - Pushing the git tag alone (`git push origin v<X.Y.Z>`) is **insufficient**.
-   - A GitHub Release **must** be created simultaneously, attaching the immutable archive (`dist/obsidian-memory-plugin-<version>.tgz`) and `SHA256SUMS`.
-2. **Version-First Title Convention (版本号必须置于最前)**:
-   - The Release Title **must begin with the version number**:
-     `v<X.Y.Z> — <Short Description>`
-   - Examples:
-     - ✅ `v0.5.2 — Laya proactive memory & zero-config auto mode`
-     - ✅ `v0.4.4 — Windows compatibility fixes`
-     - ❌ `Obsidian Memory v0.5.2` (Forbidden: do not place product name before version).
-3. **Release Command**:
+1. Tag the release commit and push the tag:
    ```bash
-   # Extract credentials if GH_TOKEN is not already exported
-   export GH_TOKEN="$(printf 'protocol=https\nhost=github.com\n' | git credential fill | awk -F= '$1=="password"{print $2}')"
-
-   # Create GitHub release with assets attached
-   gh release create "v<VERSION>" \
-     "dist/obsidian-memory-plugin-<VERSION>.tgz" \
-     SHA256SUMS \
-     --title "v<VERSION> — <Description>" \
-     --notes-file "<path-to-release-notes.md>"
+   git tag "v<X.Y.Z>"
+   git push origin "v<X.Y.Z>"
    ```
+2. `.github/workflows/release.yml` then checks that the tag matches the version in `package.json`, packs the archive, and creates the GitHub Release with `obsidian-memory-plugin-<X.Y.Z>.tgz` and `SHA256SUMS`, both built by the workflow. Do not upload a locally built archive or checksum: the checksum must belong to the published archive.
+3. The workflow uses the bare tag as the title and generated notes. Replace both, including any change in host compatibility in the notes:
+   ```bash
+   gh release edit "v<X.Y.Z>" --title "v<X.Y.Z> — <Short description>" --notes-file "<path-to-release-notes.md>"
+   ```
+   The title **must begin with the version number**:
+   - ✅ `v0.5.2 — Laya proactive memory & zero-config auto mode`
+   - ❌ `Obsidian Memory v0.5.2` (product name before the version)
+4. Check the result: the workflow succeeded, the Release holds both files, and the downloaded archive passes `shasum -a 256 -c SHA256SUMS`.
+
+If the workflow fails for a temporary reason, rerun it; it replaces the files of an existing Release. If the release itself is faulty, fix it under a new version number.

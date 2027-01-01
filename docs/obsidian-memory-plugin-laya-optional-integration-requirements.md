@@ -1,5 +1,7 @@
 # Obsidian Memory Plugin — Laya 可选智能判断服务集成需求说明书
 
+> **历史文档，不再更新。** 内容停在 2026-09-27 的 0.7.0：宿主数量、命令、提取模型和“未验证项”都可能与现在不符。现状见 [ARCHITECTURE.md](../ARCHITECTURE.md) 和 [README.md](../README.md)。保留本文是为了查当时的需求和设计理由。
+
 ## 1. 文档信息
 
 - **项目名称**：obsidian-memory-plugin

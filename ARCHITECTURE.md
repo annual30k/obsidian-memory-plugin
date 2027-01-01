@@ -1,10 +1,10 @@
 # 架构与名词
 
-一句话：**Skill 是规则的主人，宿主接入层把它接进四个 Agent，记忆路由在每轮开头给一行建议，Laya 服务是路由用的本地模型（判断分 + Vault 检索），Vault 是存放记忆的 Markdown 文件。**
+一句话：**Skill 是规则的主人，宿主接入层把它接进六个 Agent 宿主，记忆路由在每轮开头给一行建议，Laya 服务是路由用的本地模型（判断分 + Vault 检索），Vault 是存放记忆的 Markdown 文件。**
 
 ```mermaid
 flowchart TD
-  H["宿主：OpenClaw · Codex · Antigravity · Hermes"] -->|每轮调用模型前的钩子| R["记忆路由<br/>Fast-Path → 记忆需求分 → Vault 语义匹配"]
+  H["宿主：OpenClaw · Codex · Claude Code<br/>Antigravity · Hermes · OpenCode"] -->|每轮调用模型前的钩子| R["记忆路由<br/>Fast-Path → 记忆需求分 → Vault 语义匹配"]
   R <-->|本地调用| L["Laya 服务（~/.laya）<br/>判断：零样本 + 分类头<br/>检索：句向量模型"]
   R -->|一行 Obsidian Memory hint| A["Agent + obsidian-memory Skill"]
   A -->|召回 · 暂存 · 按需入库 · 巡检| V["Obsidian Vault<br/>00-System · 10-Global · 20-Projects · 30-Shared"]
@@ -38,13 +38,13 @@ flowchart TD
 
 **回合内只有 Skill 的规则能决定写入；回合外的自动暂存由会话整理（digest）按同一套硬规则在代码里执行。** 分两条路：
 
-**一、显式要求：回合内，同步。** 用户说"记住……""写到 agent.md""记录一下这个坑" → Fast-Path 给出 *用户要求保存* 提示 → agent 按 Skill 在本轮结束前写 inbox 候选。这是唯一在回合内兜底的信号：路由在提问时记下目标 inbox 里最新候选的修改时间，回合结束时（OpenClaw `before_agent_finalize`、Codex `Stop`）若没有比它更新、且不是整理自动写的候选（新建或原地更新都算），就要求模型再跑一轮补上，每次请求最多一次；只比较文件时间和文件时间，不依赖系统时钟；解析不到项目时检测覆盖所有项目的 inbox，指令里不指定 Global。**回合结束时仍未写入**（agent 没照做、宿主忽略了补跑、或宿主根本没有回合结束控制）的请求会以 `explicit` 记录进入整理队列，由整理把用户原话写成候选（`auto_kind: explicit-request`），所以"记住"不会悄悄丢失；已交给整理的请求不再在下一轮提醒，避免写两份。
+**一、显式要求：回合内，同步。** 用户说"记住……""写到 agent.md""记录一下这个坑" → Fast-Path 给出 *用户要求保存* 提示 → agent 按 Skill 在本轮结束前写 inbox 候选。这是唯一在回合内兜底的信号：路由在提问时记下目标 inbox 里最新候选的修改时间，回合结束时（OpenClaw `before_agent_finalize`、Codex 和 Claude Code 的 `Stop`）若没有比它更新、且不是整理自动写的候选（新建或原地更新都算），就要求模型再跑一轮补上，每次请求最多一次；只比较文件时间和文件时间，不依赖系统时钟；解析不到项目时检测覆盖所有项目的 inbox，指令里不指定 Global。**回合结束时仍未写入**（agent 没照做、宿主忽略了补跑、或宿主根本没有回合结束控制）的请求会以 `explicit` 记录进入整理队列，由整理把用户原话写成候选（`auto_kind: explicit-request`），所以"记住"不会悄悄丢失；已交给整理的请求不再在下一轮提醒，避免写两份。
 
 **二、自动暂存：回合外，异步（`autoCapture: "digest"`，默认）。**
 
 ```mermaid
 flowchart LR
-  T["回合结束<br/>Codex Stop · OpenClaw agent_end<br/>Hermes post_llm_call · Antigravity 下一轮开始时 / 会话记录空闲后"] -->|提问 + 最终回复，脱敏；未写入的显式请求| Q["本地队列<br/>~/.laya/capture-queue/&lt;会话&gt;.jsonl"]
+  T["回合结束<br/>Codex / Claude Code Stop · OpenClaw agent_end<br/>Hermes post_llm_call · OpenCode session.execution.succeeded<br/>Antigravity 下一轮开始时 / 会话记录空闲后"] -->|提问 + 最终回复，脱敏；未写入的显式请求| Q["本地队列<br/>~/.laya/capture-queue/&lt;会话&gt;.jsonl"]
   P["提问时<br/>长期规则陈述 · 排错后说'好了'"] -->|statement / solved| Q
   Q -->|会话空闲 20 分钟，后台等待进程或下一个钩子拉起| D["会话整理 memory-digest.mjs<br/>大模型读整个会话，提取值得长期记的内容"]
   D -->|代码执行硬规则| I["项目 inbox/cand-&lt;uuid&gt;.md<br/>origin: auto-digest，pending-ingest"]
@@ -53,9 +53,10 @@ flowchart LR
 
 1. **入队**（`capture-queue.js`）：钩子只把本回合的提问和最终回复（≥ 200 字）追加到该会话的私有队列文件，写入前脱敏，不调用任何模型，毫秒级。只收真实用户回合：OpenClaw 的 cron / heartbeat / 系统回合和模型调用失败的回合不入队，最后一条回复为空或报错时不往历史里回找；同一问答重复上报只记一次。队列按会话分文件：钩子追加到 `<会话>.jsonl`，整理开始前先把它原子改名为 `<会话>.<时间>-<pid>.claimed.jsonl` 再读，所以整理期间结束的回合会进新文件，不会随已领取的部分一起被删。Antigravity 没有回合结束钩子：上一轮在下一轮开始时入队，会话的**最后一轮**由钩子登记会话记录（`state/open-transcripts/`），等会话记录空闲 20 分钟后由整理补记。提问时的长期规则陈述（Laya 持久性判断头 ≥ 0.5，与召回提示互不排斥；或"以后……都……""统一用……""我对……过敏"这类确定性说法）、排错后用户说"好了/可以了"的确认也进队列，不再当场提示模型。显式"记住"的回合如果 agent 已经写了候选，标记 `staged`，整理时不再写第二份。
 2. **整理**（`digest.js`、`scripts/memory-digest.mjs`）：某个会话 20 分钟没有新内容后开始整理。有队列但都还在进行中时，钩子会拉起一个后台等待进程（`--wait`，全机最多一个），它睡到会话空闲再整理，队列清空或 24 小时后退出，所以用户不再聊天也会整理；已经空闲的队列由下一个钩子直接拉起（同一时间只跑一个，两次之间至少隔 5 分钟）。也可以手动 `omem digest --now`。整理时：
-   - **模型提取**（`llm-extract.js`，默认）：把会话的每轮提问和最终回复（agent 已为显式请求写过候选的回合除外）交给本机的一个大模型 CLI，问它哪些内容以后的会话还用得上、代码和 git 历史里又看不出来。按价值排序：决策和原因（产品范围、做什么不做什么、架构、谁负责什么）、用户定下的做法、用户本人的偏好（`global`）、环境事实；技术坑只在会反复踩到且代码里看不出来时才记。不记进度汇报、普通 bug 修复、用户的提问和报错本身、通用知识、后来被推翻的结论。每个会话最多 3 条（≥ 8 轮 4 条，≥ 20 轮 5 条）；超过约 3 万字的会话分段提取（每段最多 3 条）再合并一次。CLI 按 `OBSIDIAN_MEMORY_DIGEST_EXTRACTOR` 选（默认 `auto`：已登录的 Codex，用用户在 Codex 里配置的模型，否则 Hermes）：`codex exec --ephemeral --ignore-user-config --disable hooks --disable plugins -s read-only --output-schema` 在空目录里运行；`hermes -z --ignore-rules`；两者都关掉本插件的路由，提取调用本身不会被捕获。整台机器用同一个提取器处理所有宿主的会话（OpenClaw 自带的一次性推理在代理 DNS 下被它的 SSRF 防护拦截、网关模式会套上 agent 上下文，Antigravity 没有命令行），候选质量一致。调用失败时保留队列重试（`extract_failed`，7 天后放弃）；显式请求照常写。模型只提议，下面的硬规则照样由代码执行。
+   - **模型提取**（`llm-extract.js`，默认）：把会话的每轮提问和最终回复（agent 已为显式请求写过候选的回合除外）交给本机的一个大模型 CLI，问它哪些内容以后的会话还用得上、代码和 git 历史里又看不出来。按价值排序：决策和原因（产品范围、做什么不做什么、架构、谁负责什么）、用户定下的做法、用户本人的偏好（`global`）、环境事实；技术坑只在会反复踩到且代码里看不出来时才记。不记进度汇报、普通 bug 修复、用户的提问和报错本身、通用知识、后来被推翻的结论。每个会话最多 3 条（≥ 8 轮 4 条，≥ 20 轮 5 条）；超过约 3 万字的会话分段提取（每段最多 3 条）再合并一次。CLI 由 `omem extractor` 或 `OBSIDIAN_MEMORY_DIGEST_EXTRACTOR` 选；默认 `auto` 按 Codex（已登录，用用户在 Codex 里配置的模型）→ Claude Code → OpenClaw → Hermes 的顺序试本机装了的（`AUTO_ORDER`）。例如 `codex exec --ephemeral --ignore-user-config --disable hooks --disable plugins -s read-only --output-schema` 在空目录里运行，`hermes -z --ignore-rules`，`openclaw infer model run`；调用时都关掉本插件的路由，提取调用本身不会被捕获。选择按机器生效，所有宿主的会话都用它。调用失败时保留队列重试（`extract_failed`，7 天后放弃）；显式请求照常写。模型只提议，下面的硬规则照样由代码执行。
      - **默认标准是通用的**：提取、合并、筛查共用 `MEMORY_RULES`（`llm-extract.js`），先说什么值得留，再说什么不值得，不出现产品、文件、项目或行业。判错了就把对应那条原则说清楚，不往里加个案；测试会检查三份提示词都用它且不含这类词。2026-12-31 用 74 条真实候选比过筛查写法：“必须通过全部四条检验”只留 39 条，丢掉了用户的决定；现在的写法两次都留 51 条，改写前的清单式写法留 47 和 53 条。
      - **备用模型由用户选**：默认 `auto` 在本机 CLI 间轮换并记住能用的那个（`extractorChain`）。用户选定主用后只用它，除非另设了备用（`omem extractor --backup`，`digest-settings.js`，存 `~/.laya/digest.json`）；这时每次整理都从主用开始，失败才按顺序换（`backupChain`），不记住。提取和筛查共享本次已失败的模型，日志里记 `fallback`（替谁、为什么）。Antigravity（`agy`）只能由用户点名，不进 `auto`（每次多带约 2 万 token，额度常和 agent 共用）；调用时禁止命令、文件和 MCP，用完按编号删除这次的会话记录。
+     - **提取之后再筛查**（`screen.js`）：第二次调用默认拒绝，说不清"忘了会出什么错"的不写，只在日志里计数；与某条待审候选同一主题的追加到那一条。默认用提取的那个模型，`omem screen` 可以另选或关掉。
      - **个人要求另外放**：用户想多记或少记哪类内容，写在自己的 Vault 里（`00-System/capture.yaml`，`capture-rule.js`，`omem capture-rule` 读写）。`runDigest` 每次筛查前读它，`buildScreenPrompt` 把它放在通用标准之后，两者不一致时以它为准；没有这个文件时提示词与原来逐字相同。只影响筛查，明确要求记住的内容（`explicit`）不经过这一步
      - **为什么换掉关键词选轮**：2026-10 用 9 月 84 个真实 Codex 会话（681 轮）离线回放（`scripts/replay-digest.mjs`），盲评裁判 + 用户抽检：旧办法 117 条候选里 48% 没有长期价值（用户陈述 63 条里 36 条是报错和临时需求），对池内有用记忆的召回 16%；模型提取 60 条、召回 62%，用户抽检 12 条里 8 条值得记、1 条不该记。用户对技术坑的评价明显低于决策和约定，于是提示词把决策和约定排在前面、技术坑收紧，条数上限随会话长度放宽，长会话分段；按用户口径校准过的裁判再比一次：有用率 73% → 86%，召回 57% → 67%，59 条里 1 条不该记，中位数每个会话 15 秒（88 次调用，0 失败，48 个会话不产出）。
    - **关键词选轮**（没有可用的 CLI，或 `OBSIDIAN_MEMORY_DIGEST_EXTRACTOR=off`）：整理前先唤醒本地模型（后台最多等 45 秒，用户的回合从不等），这样结论词不够的回复也能拿到 Laya 分。
@@ -67,7 +68,7 @@ flowchart LR
    - **让用户知道**：下一轮提示里告诉 agent 整理暂存了几条候选（每批只说一次），由它在回复末尾用一句话告诉用户；`npm run doctor` 显示队列积压、上次整理时间、7 天内写入数和暂存区条数，并报出卡住或写满 2 MB 的队列、暂存待定的发现、索引超上限被裁掉的笔记和没注册 / 没批准的 Codex 钩子。`omem digest --stats` 统计候选最终的去向（待审 / 已 ingest / 被删），即保留率，用来校准门槛。
 3. **其他模式**：`revise`（回合结束时让模型当场再跑一轮暂存，实测每次写入约 66 秒、平均每回合多 15～20 秒）、`remind`（下一轮提醒）、`off`（关闭自动暂存；显式要求照常）。`proactiveCapture: false` 关闭全部主动信号。
 
-**对比回合内补跑**（`revise`）：digest 不让用户等（钩子毫秒级，补跑实测 4～66 秒），大模型调用在会话空闲后的后台进行、每个会话一次，硬规则由代码执行而不是靠模型读完 Skill，同一问题不重复记，也不会记下中途被推翻的结论；覆盖四个宿主（Antigravity 通过会话记录在下一轮开始时补记上一轮，最后一轮在会话空闲后由整理从会话记录补记）。代价是候选要到会话结束后才出现。
+**对比回合内补跑**（`revise`）：digest 不让用户等（钩子毫秒级，补跑实测 4～66 秒），大模型调用在会话空闲后的后台进行、每个会话一次，硬规则由代码执行而不是靠模型读完 Skill，同一问题不重复记，也不会记下中途被推翻的结论；覆盖六个宿主（Antigravity 通过会话记录在下一轮开始时补记上一轮，最后一轮在会话空闲后由整理从会话记录补记）。代价是候选要到会话结束后才出现。
 
 Laya 的 `capture` 判断（`obsidian-memory-laya-judge --capture`）在回合内只能作为已通过测试的候选的第二意见；在 digest 里它只用来补救结论词不够的回复。按分类在每轮主动建议写入的旧机制已移除（真实提示上 40 次触发 0 次正确）；配置里的 `layaCapture` 保留为无效兼容项。
 
@@ -85,7 +86,7 @@ Laya 的 `capture` 判断（`obsidian-memory-laya-judge --capture`）在回合�
    - **弱**（≥ 0.038）：本轮不跳过，附上笔记。
    - 检索器不可用（旧服务、`--embed-model off`、`vaultSemantic: false`）时退回词重叠匹配，只补拿不准的轮次。
 4. `turn-context.js`：会话延续；把判断写入本机 `~/.laya/decisions.jsonl` 供标注。
-5. 输出：分数 ≥ 0.50 或强匹配 → *先查记忆*；分数 < 0.35 且无匹配 → *不需要记忆*；其余或 Laya 不可用 → 不加提示。模式 `off` / `auto`（出错放行）/ `strict`（出错拦截，仅 Codex、OpenClaw）。
+5. 输出：分数 ≥ 0.50 或强匹配 → *先查记忆*；分数 < 0.35 且无匹配 → *不需要记忆*；其余或 Laya 不可用 → 不加提示。模式 `off` / `auto`（出错放行）/ `strict`（出错拦截，仅 Codex、Claude Code、OpenClaw；其余宿主照样放行）。
 
 在作者的 Vault 上（501 条真实无关提示 + 66 条针对 Vault 内容的提问）测得：只用分类头时误跳过 5%、召回 86%；加上检索突出度后误跳过 0%、召回 98%，无关提示仍有 83% 被跳过。Laya 自己的句向量做检索接近随机（AUC 0.39～0.57），所以检索器是单独的模型。
 
@@ -95,9 +96,10 @@ Laya 的 `capture` 判断（`obsidian-memory-laya-judge --capture`）在回合�
 
 | 位置 | 内容 | 能不能删 |
 |---|---|---|
-| `service.json` `service.sock` `daemon.pid` `venv/` | Laya 服务 | 用 `laya stop` / `laya uninstall` |
+| `service.json` `service.sock` `daemon.pid` `venv/` `runtime/` | Laya 服务（从 `runtime/` 里的副本运行，不占用插件目录） | 用 `laya stop` / `laya uninstall` |
 | `recall-head.json` `durable-head.json` | 用你的标注训练的判断头 | 删了回到插件自带的 |
 | `labels*.jsonl` `testsets/` | 标注 | 你的数据 |
+| `digest.json` | 会话整理用哪个模型：主用、备用、筛查（`omem extractor` / `omem screen` 写） | 删了回到默认 |
 | `decisions.jsonl` | 每轮判断日志（供 `laya label`） | 可以 |
 | `digest-log.jsonl` | 会话整理写了什么、跳过了什么 | 可以 |
 | `capture-queue/` | 等待整理的回合（`<会话>.jsonl` 正在追加，`*.claimed.jsonl` 已被整理领取；整理后自动删除，超过 7 天且整理不了才删除） | 删了这些回合就不整理了 |
@@ -114,6 +116,7 @@ Laya 的 `capture` 判断（`obsidian-memory-laya-judge --capture`）在回合�
 |---|---|---|---|---|---|
 | OpenClaw | `openclaw.plugin.json` + `index.js` | `before_prompt_build` / `before_agent_run`，回合结束 `before_agent_finalize` | 每轮 `prependContext` | `openclaw.json` → `agentConfigs.<agent>.vaultPath` | `openclaw plugins install <tgz> --force` |
 | Codex | `.codex-plugin/plugin.json` + `hooks/hooks.json`（插件页 Hooks 一栏 Trust all 批准一次；根 `plugin.json` 不得声明 Agent Plugins `$schema`，否则 Codex 忽略钩子） | `UserPromptSubmit`，回合结束 `Stop` | `~/.codex/AGENTS.md` 受管区块 | 同一受管区块 | `codex plugin marketplace upgrade` + `codex plugin add` |
+| Claude Code | `.claude-plugin/plugin.json` + `hooks/hooks.json`（与 Codex 同一份，启用插件即生效） | `UserPromptSubmit`，回合结束 `Stop` | `~/.claude/CLAUDE.md` 受管区块 | 同一受管区块 | `claude plugin install obsidian-memory --marketplace annual30k/obsidian-memory-plugin`；更新用 `claude plugin update` |
 | Antigravity | `plugin.json` + `hooks.json` | `PreInvocation` | `~/.gemini/GEMINI.md` 受管区块 | 同一受管区块 | 放入发布包到 `~/.gemini/config/plugins/` |
 | Hermes | `plugin.yaml` + `__init__.py` | `pre_llm_call` | 系统提示词区块 | `config.yaml` → `settings.vault_path` | `git clone` 到 `~/.hermes/plugins/obsidian-memory-plugin` + `hermes plugins enable`；更新用 `git pull`（`hermes plugins install` 会按 Agent Plugins 校验根 `plugin.json`，不支持） |
 | OpenCode 2 | `opencode/plugin.js`（加载文件由 setup 写到 `~/.config/opencode/plugins/`） | `context` 加提示，`session.text.ended` / `session.execution.succeeded` 把回合入队；都在 `scripts/opencode-hook.mjs` 子进程里 | 不能补一轮，漏写的“记住”由整理补上；提示跟在当条用户消息后面 | `~/.config/opencode/obsidian-memory.json` | `npm run setup:opencode`（复制一份到 `~/.config/opencode/obsidian-memory-plugin`） |
@@ -129,12 +132,18 @@ Laya 的 `capture` 判断（`obsidian-memory-laya-judge --capture`）在回合�
 | `omem export` / `import` | 导出包 / 导入本机 Vault（默认预演，`--yes` 写入） |
 | `omem projects` | 项目在本机的路径与 Git remote；`bind` 绑定本机代码目录，`backfill-remotes` 补远程地址 |
 | `omem search` | 只读分段检索 Vault（按项目隔离、默认跳过 `deprecated`，返回命中章节名与行号范围） |
+| `omem inbox` | `review` 列出待审候选（只读）；`discard` 标为丢弃，`prune` 删除已丢弃的（都默认预演，`--yes` 执行） |
+| `omem remote` / `sync` | 登记自建中心库（fast-note-sync-service）/ 与它双向同步（默认预演）；`sync watch` 常驻，秒级同步 |
 | `omem index` | 一次补齐笔记向量（需要 Laya 服务） |
 | `omem templates` | 检查 / 安装 / 升级 Vault 模板（按指纹区分当前版、旧版、改过、缺字段） |
 | `omem ingest` | 入库的确定性部分：`freeze` 由候选生成 Raw（逐字节可复现），`complete` 校验后标记已入库 |
 | `omem reconcile` | 两台电脑都入库同一候选后，记录"某页并入另一页"，让双方收敛 |
 | `omem digest` | 立即整理已结束的会话，把结论暂存进 inbox（`--now` 包括未空闲的会话，`--dry-run` 只报告） |
-| `omem doctor` / `check` | 只读体检：四个宿主的版本、安装方式、Vault 路径是否一致 / Vault 健康检查 |
+| `omem extractor` | 会话整理用哪个模型提取，`--backup` 设备用 |
+| `omem screen` | 用哪个模型筛查提取结果，或关掉筛查 |
+| `omem capture-rule` | 你自己想记哪类内容，筛查时优先按它来 |
+| `omem habit` | 你自己的说法是什么意思 |
+| `omem doctor` / `check` | 只读体检：六个宿主的版本、安装方式、Vault 路径是否一致 / Vault 健康检查 |
 | `laya install` / `start` / `stop` / `status` | 管理本地 Laya 服务（`status` 显示分类头和检索器；`start --embed-model off` 关闭检索器） |
 | `laya label` | 标注积累的真实提示（y 先查记忆 / c 保存 / d 陈述长期规则 / n 不需要 / x 单句判断不了）；`--review` 校对已有标注 |
 | `laya train` | 用标注训练分类头并自动重启服务；`--target durable` 训练持久性判断头 |
@@ -149,20 +158,24 @@ Laya 的 `capture` 判断（`obsidian-memory-laya-judge --capture`）在回合�
 skills/obsidian-memory/      Skill：SKILL.md + references/（Vault 结构、初始化、模板、ID 与恢复、依赖）
 lib/guidance.json            常驻规则（唯一来源）
 lib/prompt.js                每轮提示文字
-lib/config.js                配置解析（四个宿主共用）
-lib/managed-block.js         AGENTS.md / GEMINI.md 受管区块
-lib/memory-router/           路由：fast-path、router、vault-index、turn-context、capture-queue、digest、llm-extract（整理时的模型提取）、paths（本机文件位置）、client、cache、circuit-breaker、auto-restart、schemas、security、cli
+lib/config.js                配置解析（各宿主共用）
+lib/managed-block.js         AGENTS.md / CLAUDE.md / GEMINI.md 受管区块
+lib/memory-router/           路由：fast-path、router、vault-index、turn-context、capture-queue、digest、llm-extract（整理时的模型提取）、screen（筛查）、digest-settings（用哪个模型）、capture-rule、habits、hook-host（分辨 Codex 与 Claude Code）、transcripts（Antigravity 会话记录）、paths（本机文件位置）、client、cache、circuit-breaker、auto-restart、schemas、security、cli
 lib/laya-service/            Laya 服务（service.py）、检索器编码器（bert_embed.py）与插件自带分类头
 index.js / __init__.py       OpenClaw / Hermes 适配器
-scripts/*-hook.mjs           Codex（提问、Stop）/ Antigravity 钩子
+opencode/plugin.js           OpenCode 适配器（在 OpenCode 里运行，判断交给 scripts/opencode-hook.mjs）
+scripts/*-hook.mjs           Codex 与 Claude Code 共用（提问、Stop）/ Antigravity / OpenCode 钩子
 scripts/memory-digest.mjs    会话整理（后台自动运行，或 omem digest）
 scripts/search-vault.mjs     只读分段检索 CLI（omem search）
 scripts/replay-digest.mjs    离线回放：用真实历史会话对比整理的选法（build / baseline / extract / pool / report）
 scripts/setup-*.mjs          各宿主配置向导
 scripts/laya-service.mjs     laya 命令入口（服务与模型）
 scripts/omem.mjs             omem 命令入口（记忆库工具）
-scripts/*-vault.mjs          omem export / import / projects / search / index 的实现
+scripts/*-vault.mjs          omem 各子命令的实现；另有 extractor-model、screen-model、capture-rule
 lib/vault-transfer/          导出包、导入合并、projects.yaml 与 Git remote
+lib/vault-sync/              omem remote / sync：fns 客户端、双向同步、后台同步、watch、token 存放
+lib/vault-inbox.js           omem inbox 的审阅、丢弃、清理；lib/pruned-candidates.js 记下已清理的候选，避免同步后又回来
+lib/opencode-settings.js     OpenCode 适配器的设置
 lib/cli-link.js              把 omem 链接到 ~/.local/bin
 lib/vault-ingest.js          入库的确定性步骤（冻结 Raw、标记完成）
 lib/vault-transfer/stream.js     流式导出导入（tar + 分段 gzip + 可选加密），已压缩格式原样存放，内存占用恒定

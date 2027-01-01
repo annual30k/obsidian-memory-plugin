@@ -2,14 +2,14 @@
 
 独立、可复用的 Obsidian 长期记忆插件。本文档只说明本插件自身的宿主接入、规则与排障；应用产品可以选择集成它，但不拥有或复制它。
 
-将已有的 **obsidian-memory Skill 内置到 Antigravity、OpenClaw、Codex、Claude Code 与 Hermes 插件**。
+将已有的 **obsidian-memory Skill 内置到 OpenClaw、Codex、Claude Code、Antigravity、Hermes 与 OpenCode 插件**。
 插件负责加载入口与元数据配置；当前 Agent 按内置 Skill 建设与维护自生长知识库。
 整体分层、名词表（"查记忆提示 / 召回 / 记忆需求分"各指什么）和"写入由谁决定"见 [ARCHITECTURE.md](ARCHITECTURE.md)。
 
 ## 包含与依赖
 
 ```text
-宿主 (Antigravity / OpenClaw / Codex / Claude Code / Hermes)
+宿主 (OpenClaw / Codex / Claude Code / Antigravity / Hermes / OpenCode)
   → 本插件内置 obsidian-memory Skill
   → 宿主独立安装的完整 kepano/obsidian-skills 套件（按任务加载）
   → 受限的 Vault 文件系统读写（默认）
@@ -87,7 +87,7 @@ git clone https://github.com/annual30k/obsidian-memory-plugin.git
 cd obsidian-memory-plugin
 ```
 
-然后按下方 OpenClaw、Codex、Claude Code、Hermes 或 Antigravity 的接入说明配置宿主。若只需下载源码，
+然后按下方 OpenClaw、Codex、Claude Code、OpenCode、Hermes 或 Antigravity 的接入说明配置宿主。若只需下载源码，
 克隆完成即可；`package.json` 的 `private: true` 仅阻止误发布到 npm。
 
 ## 本地安装
@@ -424,6 +424,7 @@ npm run check:antigravity
 | `omem check --vault <路径>` | 只读巡检：模板、断链、废除链接、规模预警、代码漂移、缺核心字段、明文凭据 | 不需要 |
 | `omem habit` | 你自己的说法是什么意思：列出；`add --say "健康度" --means "检查知识库的健康度" --action lint` 记一条，`remove "健康度"` 删一条 | 不需要 |
 | `omem capture-rule` | 你想让后台整理记哪类内容：看当前要求；`set "<要求>"` 设置，`clear` 恢复默认 | 不需要 |
+| `omem extractor` / `omem screen` | 后台整理用哪个模型提取（`--backup` 设备用）/ 用哪个模型筛查；详见下文“主动写入” | 不需要 |
 | `omem inbox review` | 列出待审候选，标出冲突、可能重复、放了太久的；只读 | 不需要 |
 | `omem inbox discard <id>…` | 把选中的待审候选标为丢弃（也可用 `--all-pending`、`--older-than <天数>`，条件叠加）；默认只预览，`--yes` 才执行，加 `--prune` 同时删除这几条的文件 | 不需要 |
 | `omem inbox prune` | 清理 `status: discarded` 的 Inbox 候选及其 `inbox/assets/` 目录；默认只预览，加 `--yes` 才删除，可用 `--project <id>`、`--global` 缩小范围，`--include-archive` 连归档一起扫；被清理的自动整理候选会记下来源指纹，后台整理不会再提取同一条 | 不需要 |
@@ -431,7 +432,6 @@ npm run check:antigravity
 | `omem import <文件>` | 把导出包合并进本机 Vault；默认只预演，加 `--yes` 才写入 | 不需要 |
 | `omem remote` / `omem sync` | 连接自建的中心库（fast-note-sync-service），和它双向同步；登录后各宿主在后台自动同步（见下节） | 不需要 |
 | `omem projects` | 列出项目及其在本机的路径和 Git remote，并提示疑似重复的项目；`bind` 把本机的代码目录绑到已有项目；`merge <旧id> <新id>` 合并同一份代码的两个项目 | 不需要 |
-
 | `omem templates` | 检查 `00-System/templates/` 的 14 个模板：当前版 / 旧版未改动 / 改过但字段齐全 / 缺核心字段 / 缺失；`install` 补缺失的，`update` 再升级旧版，`--replace-custom` 连改过的也换掉（先备份） | 不需要 |
 | `omem ingest freeze / complete <候选id>` | 入库时由代码完成确定性的步骤：把候选冻结成 Raw（任何电脑上逐字节相同）、整理完成后把候选标记为已入库；Wiki 仍由 Agent 整理 | 不需要 |
 | `omem reconcile` | 列出导入时因"两台电脑都入库了同一条候选"而暂放的页面；`fold <暂放页> --into <本地页>` 记录合并，让两台电脑收敛到同一页 | 不需要 |
@@ -568,6 +568,7 @@ omem sync --yes
 npm run check
 npm run check:antigravity
 npm run check:codex
+npm run check:claude
 npm run check:vault -- --vault /path/to/vault
 npm run laya:eval -- --data my-prompts.jsonl
 npm pack
@@ -721,8 +722,8 @@ Laya 只看提示文本，不知道 Vault 里已经有哪些笔记。插件会�
 
 分两条路（详见 [ARCHITECTURE.md](ARCHITECTURE.md#写入由谁决定)）：
 
-- **显式要求**（"记住……""记一下这个坑"）：回合内同步完成，agent 按 Skill 写 inbox 候选。OpenClaw / Codex / Claude Code 在回合结束时检查 inbox 里有没有这一轮新写或更新的候选，没有就要求模型补一轮（每次请求最多一次）。回合结束时仍没写入的（agent 没照做，或 Antigravity / Hermes 这类没有回合结束控制的宿主），由后台整理把你的原话写成候选，不会丢。
-- **自动暂存**（`autoCapture: "digest"`，默认）：回合结束时钩子只把本轮提问和最终回复（≥ 200 字，脱敏后）追加到本地队列，不调用模型、不让你等。会话空闲 20 分钟后，后台的会话整理把整个会话交给本机的一个大模型 CLI（优先已登录的 Codex，用你在 Codex 里配置的模型；没有就用 Hermes。macOS 用 Codex 应用自带的 CLI，Windows / Linux 用 PATH 里的 `codex` / `hermes`（npm 安装的 `.cmd` 也可以），`CODEX_BIN` / `HERMES_BIN` 可指定路径），由它挑出以后的会话还用得上、代码里又看不出来的内容：决策和原因、你定下的做法、你本人的偏好、环境事实，只在会反复踩到时才记技术坑；进度汇报、普通 bug 修复、你的提问本身都不记。每个会话最多 3～5 条（按会话长度），每条是一句能独立看懂的陈述加会话里的原话证据，标 `origin: auto-digest`。调用在后台进行（每个会话约 10～30 秒），关闭钩子和插件、不留会话记录；失败时保留队列下次重试。本机两个 CLI 都没有时，退回按结论词和 Laya 分选轮次的旧办法（原话证据，质量明显较差，`npm run doctor` 会提示）。你不再聊天也会整理（后台等待进程），下一轮 agent 会用一句话告诉你暂存了几条；`npm run doctor` 能看到队列积压和上次整理时间。OpenClaw 的定时任务、心跳和模型报错的回合不入队。Vault 未初始化、项目 `rules.md` 里写了 `no-auto-capture`、含凭据时都不写；项目内容不会进 Global。**会话没有对应项目时不猜范围**：结论先放在 Vault 之外的暂存区，下一轮 agent 会问你归到哪个项目、Global 还是丢弃（关于你本人的偏好，如"我对花生过敏"，直接进 Global）；30 天未处理自动过期。六个宿主都覆盖：Codex 和 Claude Code `Stop`、OpenClaw `agent_end`、Hermes `post_llm_call`、OpenCode `session.execution.succeeded`、Antigravity 在下一轮开始时补记上一轮、会话空闲后从会话记录补记最后一轮。
+- **显式要求**（"记住……""记一下这个坑"）：回合内同步完成，agent 按 Skill 写 inbox 候选。OpenClaw / Codex / Claude Code 在回合结束时检查 inbox 里有没有这一轮新写或更新的候选，没有就要求模型补一轮（每次请求最多一次）。回合结束时仍没写入的（agent 没照做，或 Antigravity / Hermes / OpenCode 这类不能在回合结束时补一轮的宿主），由后台整理把你的原话写成候选，不会丢。
+- **自动暂存**（`autoCapture: "digest"`，默认）：回合结束时钩子只把本轮提问和最终回复（≥ 200 字，脱敏后）追加到本地队列，不调用模型、不让你等。会话空闲 20 分钟后，后台的会话整理把整个会话交给本机的一个大模型 CLI（默认按 Codex → Claude Code → OpenClaw → Hermes 的顺序试装了的，Codex 用你在里面配置的模型；也可以自己指定，见下文。macOS 用 Codex 应用自带的 CLI，其余用 PATH 里的命令（npm 安装的 `.cmd` 也可以），`CODEX_BIN` / `CLAUDE_BIN` / `OPENCLAW_BIN` / `HERMES_BIN` / `AGY_BIN` 可指定路径），由它挑出以后的会话还用得上、代码里又看不出来的内容：决策和原因、你定下的做法、你本人的偏好、环境事实，只在会反复踩到时才记技术坑；进度汇报、普通 bug 修复、你的提问本身都不记。每个会话最多 3～5 条（按会话长度），每条是一句能独立看懂的陈述加会话里的原话证据，标 `origin: auto-digest`。调用在后台进行（每个会话约 10～30 秒），关闭钩子和插件、不留会话记录；失败时保留队列下次重试。这些 CLI 一个都没有时，退回按结论词和 Laya 分选轮次的旧办法（原话证据，质量明显较差，`npm run doctor` 会提示）。你不再聊天也会整理（后台等待进程），下一轮 agent 会用一句话告诉你暂存了几条；`npm run doctor` 能看到队列积压和上次整理时间。OpenClaw 的定时任务、心跳和模型报错的回合不入队。Vault 未初始化、项目 `rules.md` 里写了 `no-auto-capture`、含凭据时都不写；项目内容不会进 Global。**会话没有对应项目时不猜范围**：结论先放在 Vault 之外的暂存区，下一轮 agent 会问你归到哪个项目、Global 还是丢弃（关于你本人的偏好，如"我对花生过敏"，直接进 Global）；30 天未处理自动过期。六个宿主都覆盖：Codex 和 Claude Code `Stop`、OpenClaw `agent_end`、Hermes `post_llm_call`、OpenCode `session.execution.succeeded`、Antigravity 在下一轮开始时补记上一轮、会话空闲后从会话记录补记最后一轮。
 - **按结论归项目**：整理时模型拿到 `projects.yaml` 里的项目清单（id、代码目录名、仓库名、可选的 `description`），给每条结论标上它讲的是哪个项目。普通会话照旧归当前目录的项目；只有某条结论明确属于另一个已登记项目（会话操作了那个项目的代码、服务器或部署，或点了它的名）时，不会自动写过去，而是放进暂存区等你确认，并附上建议的项目。模型也会看到各项目 inbox 里还没处理的候选标题，同一件事换个说法也不再重复记。另一个 agent 发进会话的消息（如 Orca bot 之间的 `──── From: … ────` 交接、提问、状态汇报）会标成"其他 agent 的消息"交给模型，不当作你的原话，也不会被当成你的长期规则暂存。Orca 在消息前注入的 `[Orca: …]` 说明块、bot 人设更新时重发的整份 SOUL.md 会先去掉；Orca 定时发给 bot 的只读巡检（"Look around: …"）和新 bot 的首次设置不是你的对话，不入队。这些识别靠匹配宿主固定的写法，所以有两层兜底：整理模型被告知夹在消息里的人设、配置和宿主说明不是你的话；剥完后行首仍留着这类痕迹（如 `[Orca: `）时只记下标记和时间（不记内容），`npm run doctor` 会提示"宿主可能改了格式"。"暂存了几条""有几条等你决定"这类提醒只说一次，所以只在你自己发的消息里带出，不会被 bot 之间的交接消息领走。
 - **只记长期记忆，不当记事本**：三条规则和接了多少个 bot 无关。① 你一句话都没说的会话（只有 bot 之间交接、自动任务）只可能留下一条会反复踩到的坑；你的决定在你说话的那场会话里已经记过，转述不再重复记。② inbox 不设上限，不会因为积压丢掉内容；某个 inbox 待审满 20 条时，agent 会在回复末尾告诉你哪里积压了多少条，并提出陪你逐条筛选入库或丢弃（每个 inbox 每天最多提醒一次）。③ 模型能看到相关项目 wiki 里已有的页面标题，已经写进知识库的不再提。④ 提取出来的结果还要过一遍**默认拒绝的筛查**：说不清"忘了会出什么错"的不写（只在日志里计数）；做了什么、做成什么样、只跟眼前这件事有关的都不算记忆。提取和筛查用同一套默认标准（`MEMORY_RULES`），只讲通用原则，不针对某个行业、项目或个人。和某条待审候选同一主题的，追加到那一条里（以较新的说法为准），不另开新条目。
 
@@ -822,6 +823,7 @@ OpenClaw 在 `memoryJudge.autoCapture` 设置；Hermes 在插件设置 `auto_cap
 ├── durable-head.json            用你的标注训练的长期规则判断头
 ├── labels*.jsonl                标注
 ├── decisions.jsonl              每轮判断日志（laya label 用）
+├── digest.json                  会话整理用哪个模型（omem extractor / omem screen）
 ├── digest-log.jsonl             会话整理写了什么、跳过了什么
 ├── capture-queue/               等待整理的回合（整理后自动删除）
 ├── state/                       运行状态，可删，会重建
@@ -887,7 +889,7 @@ npm run laya:eval
 node scripts/eval-laya.mjs --data my-prompts.jsonl --json
 ```
 
-完整的端到端验证与性能基准（服务启动、首次加载、热推理、空闲卸载后重载、四个宿主适配层 off/auto 对比、有无 Laya 的准确率）：
+完整的端到端验证与性能基准（服务启动、首次加载、热推理、空闲卸载后重载、Codex、Antigravity、Hermes、OpenClaw 适配层 off/auto 对比、有无 Laya 的准确率）：
 
 ```sh
 npm run laya:bench -- --data my-prompts.jsonl   # 真实模型；启动一个独立的临时实例，不影响 ~/.laya 下正在运行的服务
@@ -897,9 +899,9 @@ node scripts/bench-laya.mjs --data my-prompts.jsonl --backend mock --mock-load-d
 
 脚本只把提示发给本机 Laya 服务，输出 Fast-Path / Laya / 降级各自的数量、端到端 precision / recall / F1，以及 Laya 单独的阈值扫描和最佳 F1 阈值。仓库不附带标注集，用 `--data` 指定自己标注的提示（JSON Lines，每行 `{"text": "...", "recall": true}`）。Laya 未应答时脚本以退出码 2 结束。
 
-### 四大宿主原生前置 Hook 与优雅降级支持矩阵 (v0.6.0)
+### 各宿主的前置 Hook 与降级支持
 
-为了实现彻底脱离“依赖大模型概率性遵循 Prompt”的确定性拦截，插件在四大宿主全面接入原生前置生命周期 Hook：
+为了实现彻底脱离“依赖大模型概率性遵循 Prompt”的确定性拦截，插件在六个宿主都接入了原生的前置 Hook：
 
 1. **“100% 前置代码路由”的精确工程定义**：
    - **能保证**：100% 的合格用户回合在调用主大模型前，**必然经过宿主底层原生代码 Hook 拦截与路由判定**（由宿主底层进程执行，而非提示词）。“合格用户回合”的前提是插件处于启用状态且其原生 Hook 已通过宿主信任与审核（在 Codex 中，未受信任的插件 Hook 会被宿主跳过）。
@@ -916,6 +918,7 @@ node scripts/bench-laya.mjs --data my-prompts.jsonl --backend mock --mock-load-d
 | **OpenClaw** | `before_prompt_build` + `before_agent_run` | `index.js` 原生插件注册 | Fast-Path + Laya 注入 `prependContext`；Laya 异常时 fail-open 放行 | **原生嵌入/CLI runner 真阻断**：在 OpenClaw `>=2026.9.2` 下通过 `before_agent_run` 返回 `{ outcome: "block", reason, message }` 阻断运行。真实顺序为 `before_prompt_build` 先计算/注入并写入单次判定缓存，`before_agent_run` 随后消费并清理；若前置缓存缺失则 gatekeeper 独立评估以保持 fail-closed。严格硬阻断仅在 OpenClaw 原生嵌入/CLI runner 生效，其它 runner（如 Codex/Copilot runner）仅能保证上下文注入或降级，不可虚假宣称全环境 hard block。不兼容宿主在 strict 模式下拒绝加载。 |
 | **Antigravity** | `PreInvocation` | `hooks.json` (或由安装器写入 `.gemini/hooks.json`) | Fast-Path + Laya 注入 `ephemeralMessage`；Laya 异常时 fail-open 放行 | **不支持阻断 (Strict Unsupported)**：宿主 `PreInvocation` 仅具备上下文注入能力，无模型调用中止契约；显式标记 `strict_unsupported` 并安全退化为 `auto` (fail-open)，严禁伪称阻断 |
 | **Hermes** | `pre_llm_call` | `__init__.py` 注册原生钩子 | Fast-Path + Laya 注入 `{"context": "..."}` 到用户消息；Laya 异常时 fail-open 放行 | **不支持阻断 (Strict Unsupported)**：宿主钩子调用循环捕获并吞没异常，无模型调用中止契约；显式标记 `strict_unsupported` 并安全退化为 `auto` (fail-open)，严禁伪称阻断 |
+| **OpenCode 2** | `context` | `opencode/plugin.js`（加载文件由 `npm run setup:opencode` 写到 `~/.config/opencode/plugins/`） | Fast-Path + Laya，提示附在当条用户消息后面；判断在单独的 Node 进程里做，超过 4 秒或出错就放行 | **不支持阻断 (Strict Unsupported)**：会话 Hook 抛错会让整个回合失败，没有单独的阻断方式；`strict` 同样放行 |
 
 3. **结构化审计 Trace 输出到 stderr**：
    在 Codex、Claude Code 和 Antigravity 命令行 Hook 中，为保证标准输出（stdout）严格遵守宿主 JSON 协议，结构化审计日志（`trace`）通过 `stderr` 独立输出，并在输出前完成严格脱敏（严禁包含任何 Prompt 内容或 Token 凭证）：
