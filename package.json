@@ -1,6 +1,6 @@
 {
   "name": "obsidian-memory-plugin",
-  "version": "0.27.1",
+  "version": "0.27.2",
   "private": true,
   "description": "The Obsidian Memory skill packaged for Antigravity, OpenClaw, Codex, Claude Code, Hermes, and OpenCode.",
   "type": "module",

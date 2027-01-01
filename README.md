@@ -16,7 +16,7 @@
   → Obsidian CLI → Obsidian 应用（仅应用专属操作）
 ```
 
-当前包版本：`0.27.1`。本包仅包含一个 Skill：`skills/obsidian-memory/`，
+当前包版本：`0.27.2`。本包仅包含一个 Skill：`skills/obsidian-memory/`，
 及其流程参考和 14 个最小记忆模板。
 **不打包、不复制、不重写 obsidian-skills。**
 
@@ -97,7 +97,7 @@ cd obsidian-memory-plugin
 
 ```sh
 shasum -a 256 -c SHA256SUMS
-openclaw plugins install ./obsidian-memory-plugin-0.27.1.tgz
+openclaw plugins install ./obsidian-memory-plugin-0.27.2.tgz
 ```
 
 下例是从源码目录安装：
